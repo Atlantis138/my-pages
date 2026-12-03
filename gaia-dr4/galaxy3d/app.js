@@ -184,29 +184,35 @@
   function makeModel() {
     var N = 1024, S = 44, k = N / S, c = N / 2, cv = document.createElement('canvas'); cv.width = cv.height = N;
     var g = cv.getContext('2d');
-    var P = function (xz) { return [c + xz[0] * k, c + xz[1] * k]; };
     var rg = g.createRadialGradient(c, c, 0, c, c, 21 * k);
-    for (var i = 0; i <= 14; i++) { var R = i * 1.5; rg.addColorStop(R / 21, 'rgba(255,224,182,' + (0.32 * Math.exp(-R / 2.6)).toFixed(4) + ')'); }
+    for (var i = 0; i <= 14; i++) { var R = i * 1.5; rg.addColorStop(R / 21, 'rgba(255,224,182,' + (0.24 * Math.exp(-R / 2.6)).toFixed(4) + ')'); }
     g.fillStyle = rg; g.fillRect(0, 0, N, N);
-    g.save(); g.translate(c, c); g.rotate(27 * D2R); g.scale(1, 0.3);
-    var bg = g.createRadialGradient(0, 0, 0, 0, 0, 5 * k); bg.addColorStop(0, 'rgba(255,214,160,0.6)'); bg.addColorStop(0.6, 'rgba(255,214,160,0.25)'); bg.addColorStop(1, 'rgba(255,214,160,0)');
-    g.fillStyle = bg; g.beginPath(); g.arc(0, 0, 5 * k, 0, 2 * Math.PI); g.fill(); g.restore();
-    g.lineCap = 'round';
+    // bar and arms are drawn on a coarse canvas (0.17 kpc per pixel) and scaled up with smoothing: soft edges in every browser
+    var M = 256, km = M / S, cm = M / 2, sc = document.createElement('canvas'); sc.width = sc.height = M;
+    var h = sc.getContext('2d'), Q = function (xz) { return [cm + xz[0] * km, cm + xz[1] * km]; };
+    h.save(); h.translate(cm, cm); h.rotate(27 * D2R); h.scale(1, 0.32);
+    var bg = h.createRadialGradient(0, 0, 0, 0, 0, 5 * km); bg.addColorStop(0, 'rgba(255,214,160,0.45)'); bg.addColorStop(0.55, 'rgba(255,214,160,0.16)'); bg.addColorStop(1, 'rgba(255,214,160,0)');
+    h.fillStyle = bg; h.beginPath(); h.arc(0, 0, 5 * km, 0, 2 * Math.PI); h.fill(); h.restore();
+    h.lineCap = 'round'; h.lineJoin = 'round';
     ARMS.forEach(function (a) {
-      var lo = a.b0 - a.ex[0], hi = a.b1 + a.ex[1];
-      for (var pass = 0; pass < 3; pass++) {
-        g.lineWidth = Math.max(0.3, a.w) * k * (0.5 + pass * 0.6);
-        for (var b = lo; b < hi; b += 1.5) {
-          var f = b < a.b0 ? 1 - (a.b0 - b) / a.ex[0] : b > a.b1 ? 1 - 0.75 * (b - a.b1) / a.ex[1] : 1;
-          if (armR(a, b) < 2.6 || armR(a, b) > 18) continue;
-          var p0 = P(armXZ(a, b)), p1 = P(armXZ(a, b + 1.5));
-          g.strokeStyle = 'rgba(160,195,255,' + (0.075 * f).toFixed(4) + ')';
-          g.beginPath(); g.moveTo(p0[0], p0[1]); g.lineTo(p1[0], p1[1]); g.stroke();
+      // complete arms: follow each log spiral beyond its measured range (both ways) while 3 < R < 16 kpc;
+      // the measured range is drawn a little stronger than the extrapolation
+      var lo = a.b0, hi = a.b1, local = a.ex[0] < 20;
+      if (local) { lo -= a.ex[0]; hi += a.ex[1]; }
+      else { while (lo > a.b0 - 150 && armR(a, lo - 2) < 16) lo -= 2; while (hi < a.b1 + 220 && armR(a, hi + 2) > 3) hi += 2; }
+      var path = function (b0, b1) { h.beginPath(); var p = Q(armXZ(a, b0)); h.moveTo(p[0], p[1]); for (var b = b0 + 1; b <= b1; b += 1) { p = Q(armXZ(a, b)); h.lineTo(p[0], p[1]); } };
+      [[lo, hi, 0.55], [a.b0, a.b1, 0.45]].forEach(function (seg) {
+        for (var pass = 0; pass < 4; pass++) {
+          h.lineWidth = Math.max(0.35, a.w) * km * (1 + pass * 1.1);
+          h.strokeStyle = 'rgba(160,195,255,' + (0.05 * seg[2]).toFixed(4) + ')';
+          path(seg[0], seg[1]); h.stroke();
         }
-      }
+      });
     });
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    g.drawImage(sc, 0, 0, N, N);
     var tex = new THREE.CanvasTexture(cv);
-    var mesh = new THREE.Mesh(new THREE.PlaneGeometry(S, S), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: HDR ? 0.4 : 0.7,
+    var mesh = new THREE.Mesh(new THREE.PlaneGeometry(S, S), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: HDR ? 0.32 : 0.6,
       blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false }));
     mesh.rotation.x = -Math.PI / 2; mesh.renderOrder = -1;
     modelGroup = new THREE.Group(); modelGroup.add(mesh); scene.add(modelGroup);

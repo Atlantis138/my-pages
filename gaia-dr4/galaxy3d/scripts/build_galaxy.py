@@ -149,7 +149,7 @@ def lmc_geo(ra_deg, dec_deg):
 def mc_settle(v, depth):
     """Magellanic Cloud variables: PL distances of single stars scatter by 5-10 % (crowding and blends in particular),
     which smears each Cloud into a beam along the line of sight. Returns a mask of (generously selected) members and their
-    settled distances: geometric model (LMC disc / SMC mean) + residual clipped at 2.5 robust sigma and scaled to the
+    settled distances: geometric model (LMC disc / SMC mean) + residual soft-clipped (tanh) at 2.5 robust sigma and scaled to the
     kept depth (kpc) per Cloud and class ('rr' or 'cep')."""
     out = pd.Series(np.nan, index=v.index); mem = pd.Series(False, index=v.index); info = {}
     # inner field (rc): the Cloud outnumbers halo stars at 25-110 kpc so heavily that no proper-motion cut is needed
@@ -162,7 +162,7 @@ def mc_settle(v, depth):
         dg = lmc_geo(v.ra[m], v.dec[m]) if D is None else np.full(m.sum(), D)
         res = v.dist[m].values - dg
         sig = 1.4826 * np.median(np.abs(res - np.median(res)))
-        res = np.clip(res - np.median(res), -2.5 * sig, 2.5 * sig)
+        res = 2.5 * sig * np.tanh((res - np.median(res)) / (2.5 * sig))   # soft clip at 2.5 sigma: no pile-up at a hard edge
         keep = depth[name]
         f = 1.0 if keep is None else min(1.0, keep / sig)
         out[m] = dg + np.median(v.dist[m].values - dg) + res * f; mem |= m
@@ -293,7 +293,7 @@ if dw:
     xyz = galcen(cc.l.deg, cc.b.deg, [r[2] for r in dw])
     summary["dwarfs"] = [[r[0], *p.round(3).tolist(), r[1]] for r, p in zip(dw, xyz)]
 dc = dc.reset_index(drop=True)
-cm_, cd_, cinfo = mc_settle(dc, {"LMC": 0.6, "SMC": None})   # the SMC's young population really is ~10-20 kpc deep along the line of sight
+cm_, cd_, cinfo = mc_settle(dc, {"LMC": 0.6, "SMC": 2.5})   # the SMC's young population is reported ~10-20 kpc deep along the line of sight; shown compressed like its RR Lyrae
 print("DCEP Magellanic settling:", cinfo)
 cmeta = dict(weight=1.0, tracer=True, n_mc=int(dc.mc.sum()), fits={k: v for k, v in fit_cp.items() if k.startswith("DCEP")}, mc_settle=cinfo)
 x = dc[~cm_]; add_part("cep", galcen(x.l, x.b, x.dist), code_bprp(x.c0), code_mag(x.MG0), 1.0, "pl", cmeta)

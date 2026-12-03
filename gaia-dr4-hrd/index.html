@@ -33,6 +33,16 @@ td:last-child{text-align:right;font-variant-numeric:tabular-nums}
 pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow:auto;font-size:13px;line-height:1.6;color:#cfd7e3}
 code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .note{font-size:14px;color:var(--muted)}
+.zoomable a{position:relative;display:block}
+.zhint{position:absolute;right:12px;bottom:12px;font-size:13px;color:var(--ink);background:rgba(7,11,20,.72);border:1px solid var(--line);border-radius:999px;padding:4px 12px;pointer-events:none}
+#viewer{position:fixed;inset:0;z-index:50;background:#03060c;display:none;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden}
+#viewer.on{display:block}
+#viewer img{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;max-width:none;cursor:grab;-webkit-user-drag:none}
+#viewer img.drag{cursor:grabbing}
+.vbar{position:absolute;top:12px;right:12px;display:flex;gap:6px;z-index:2}
+.vbar button{font:15px/1 system-ui,sans-serif;color:var(--ink);background:rgba(14,20,32,.85);border:1px solid #2a3648;border-radius:8px;min-width:38px;height:38px;padding:0 10px;cursor:pointer}
+.vbar button:hover{border-color:var(--accent)}
+.vinfo{position:absolute;left:12px;bottom:12px;font-size:12px;color:var(--muted);background:rgba(14,20,32,.8);border:1px solid #2a3648;border-radius:8px;padding:5px 10px;z-index:2}
 footer{margin-top:44px;font-size:12px;color:var(--faint)}
 </style>
 </head>
@@ -43,10 +53,10 @@ footer{margin-top:44px;font-size:12px;color:var(--faint)}
 <p class="en">The Hertzsprung–Russell Diagram from Gaia Data Release 4</p>
 <p class="lead">2026 年 12 月 2 日，欧洲空间局 Gaia 任务发布第四期数据（DR4），基于 2014 年 7 月至 2020 年 1 月共 66 个月的观测。为纪念这次发布，我们从 DR4 主表中取出太阳周围 200 秒差距（约 650 光年）内视差测得最准的 <b>1,238,892</b> 颗恒星，用它们的颜色和绝对星等重新画出天文学最重要的一张图：赫罗图。</p>
 
-<figure>
-  <a href="gaia_dr4_hrd.jpg"><img src="gaia_dr4_hrd_1300.jpg" width="1300" height="1760" alt="Gaia DR4 赫罗图：横轴为颜色 BP−RP，纵轴为绝对星等 M_G，标出主序带、红巨星支、红团簇、亚巨星、白矮星序列、Jao 缺口、双星序列与太阳的位置"></a>
+<figure class="zoomable">
+  <a href="gaia_dr4_hrd.jpg" id="hrd-open"><img src="gaia_dr4_hrd_1300.jpg" width="1300" height="1760" alt="Gaia DR4 赫罗图：横轴为颜色 BP−RP，纵轴为绝对星等 M_G，标出主序带、红巨星支、红团簇、亚巨星、白矮星序列、Jao 缺口、双星序列与太阳的位置"><span class="zhint">🔍 点击放大查看</span></a>
 </figure>
-<p class="dl">下载：<a href="gaia_dr4_hrd.jpg">2600 px JPG</a><a href="gaia_dr4_hrd_300dpi.png">300 dpi PNG（3900×5280，适合打印）</a><a href="scripts/README.md">查询与绘图脚本</a></p>
+<p class="dl">下载：<a href="gaia_dr4_hrd.jpg">2600 px JPG</a><a href="gaia_dr4_hrd_3900.jpg">3900 px JPG</a><a href="gaia_dr4_hrd_300dpi.png">300 dpi PNG（3900×5280，适合打印）</a><a href="scripts/README.md">查询与绘图脚本</a></p>
 
 <h2>这张图是什么</h2>
 <p>二十世纪初，赫茨普龙和罗素各自发现：把恒星按<b>颜色（温度）</b>和<b>真实亮度</b>画在一张图上，它们并不散乱分布，而是聚成几条清楚的带。每条带对应恒星一生中的一个阶段，因此赫罗图被称为恒星演化的“地图”。</p>
@@ -92,5 +102,86 @@ WHERE parallax > 5 AND parallax_over_error > 10 AND ruwe &lt; 1.4
 
 <footer>数据：ESA / Gaia / DPAC，Gaia Data Release 4。本工作使用了欧洲空间局 Gaia 任务（https://www.cosmos.esa.int/gaia）的数据，由 Gaia 数据处理与分析联盟（DPAC）处理，DPAC 的经费由参与 Gaia 多边协议的各国机构提供。查询日期 2026-12-03。</footer>
 </main>
+<div id="viewer" role="dialog" aria-modal="true" aria-label="放大查看赫罗图">
+  <img id="vimg" alt="Gaia DR4 赫罗图（可缩放）" draggable="false">
+  <div class="vbar"><button id="vin" title="放大（+）">＋</button><button id="vout" title="缩小（−）">－</button><button id="vfit" title="适应屏幕（0）">适应</button><button id="vclose" title="关闭（Esc）">✕</button></div>
+  <div class="vinfo" id="vinfo"></div>
+</div>
+<script>
+(function(){
+  // 三级清晰度：页面内 1300 px；打开查看器时 2600 px；放大到需要更多像素时再载入 3900 px
+  var LV=[{src:'gaia_dr4_hrd_1300.jpg',w:1300},{src:'gaia_dr4_hrd.jpg',w:2600},{src:'gaia_dr4_hrd_3900.jpg',w:3900}];
+  var W=3900,H=5280; // 以最高清晰度的像素作为坐标
+  var v=document.getElementById('viewer'),img=document.getElementById('vimg'),info=document.getElementById('vinfo');
+  var s=1,tx=0,ty=0,minS=0.1,maxS=1.5,level=-1,loading={};
+  function fitScale(){return Math.min(innerWidth/W,innerHeight/H)*0.96}
+  function setLevel(i){
+    if(i<=level||loading[i])return;
+    loading[i]=1;var pre=new Image();pre.decoding='async';
+    pre.onload=function(){if(i>level){level=i;img.src=LV[i].src;render()}};
+    pre.src=LV[i].src;
+  }
+  function wanted(){var px=s*W*(window.devicePixelRatio||1);return px>LV[1].w*1.05?2:1}
+  function clamp(){
+    var w=W*s,h=H*s;
+    tx=w<=innerWidth?(innerWidth-w)/2:Math.min(0,Math.max(innerWidth-w,tx));
+    ty=h<=innerHeight?(innerHeight-h)/2:Math.min(0,Math.max(innerHeight-h,ty));
+  }
+  function render(){
+    clamp();
+    img.style.width=W+'px';img.style.height=H+'px';
+    img.style.transform='translate('+tx+'px,'+ty+'px) scale('+s+')';
+    var q=level<0?'':LV[level].w+' px';
+    info.textContent='缩放 '+Math.round(s/fitScale()*100)+'%  ·  当前清晰度 '+q+(loading[2]&&level<2?'（高清版载入中…）':'');
+    setLevel(wanted());
+  }
+  function zoomAt(f,cx,cy){
+    var ns=Math.min(maxS,Math.max(minS,s*f));f=ns/s;
+    tx=cx-(cx-tx)*f;ty=cy-(cy-ty)*f;s=ns;render();
+  }
+  function fit(){s=minS=fitScale();tx=ty=0;render()}
+  function open(e){
+    if(e){e.preventDefault()}
+    v.classList.add('on');document.body.style.overflow='hidden';
+    if(level<0){level=0;img.src=LV[0].src}
+    fit();setLevel(1);
+    if(location.hash!=='#zoom')history.pushState(null,'','#zoom');
+  }
+  function close(){v.classList.remove('on');document.body.style.overflow='';if(location.hash==='#zoom')history.back()}
+  document.getElementById('hrd-open').addEventListener('click',open);
+  document.getElementById('vclose').onclick=close;
+  document.getElementById('vin').onclick=function(){zoomAt(1.5,innerWidth/2,innerHeight/2)};
+  document.getElementById('vout').onclick=function(){zoomAt(1/1.5,innerWidth/2,innerHeight/2)};
+  document.getElementById('vfit').onclick=fit;
+  addEventListener('popstate',function(){if(location.hash!=='#zoom'&&v.classList.contains('on')){v.classList.remove('on');document.body.style.overflow=''}});
+  addEventListener('resize',function(){if(v.classList.contains('on')){minS=fitScale();if(s<minS)s=minS;render()}});
+  addEventListener('keydown',function(e){
+    if(!v.classList.contains('on'))return;
+    if(e.key==='Escape')close();
+    else if(e.key==='+'||e.key==='=')zoomAt(1.5,innerWidth/2,innerHeight/2);
+    else if(e.key==='-')zoomAt(1/1.5,innerWidth/2,innerHeight/2);
+    else if(e.key==='0')fit();
+  });
+  v.addEventListener('wheel',function(e){e.preventDefault();zoomAt(Math.exp(-e.deltaY*(e.deltaMode?0.05:0.0018)),e.clientX,e.clientY)},{passive:false});
+  // 指针：单指/鼠标拖动平移，双指捏合缩放，双击放大
+  var pts=new Map(),last=null,pinch=null,lastTap=0;
+  v.addEventListener('pointerdown',function(e){
+    if(e.target.closest('.vbar'))return;
+    v.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});img.classList.add('drag');
+    if(pts.size===2){var a=[...pts.values()];pinch={d:Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)}}
+    var now=Date.now();if(pts.size===1&&now-lastTap<300){zoomAt(s<minS*1.5?2.5:1/2.5,e.clientX,e.clientY);lastTap=0}else lastTap=now;
+  });
+  v.addEventListener('pointermove',function(e){
+    if(!pts.has(e.pointerId))return;var p=pts.get(e.pointerId);
+    var dx=e.clientX-p.x,dy=e.clientY-p.y;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(pts.size===1){tx+=dx;ty+=dy;render()}
+    else if(pts.size===2&&pinch){var a=[...pts.values()];var d=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);
+      zoomAt(d/pinch.d,(a[0].x+a[1].x)/2,(a[0].y+a[1].y)/2);pinch.d=d}
+  });
+  function up(e){pts.delete(e.pointerId);if(pts.size<2)pinch=null;if(!pts.size)img.classList.remove('drag')}
+  v.addEventListener('pointerup',up);v.addEventListener('pointercancel',up);
+  if(location.hash==='#zoom'){history.replaceState(null,'',location.pathname);open()}
+})();
+</script>
 </body>
 </html>

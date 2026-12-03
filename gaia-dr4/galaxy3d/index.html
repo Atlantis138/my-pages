@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>盖亚 DR4 · 三维银河</title>
 <meta name="description" content="用 Gaia DR4 的视差、造父变星与 RR 天琴变星的周光关系，把数百万颗恒星放回银河系与大小麦哲伦云的三维空间。">
-<link rel="stylesheet" href="style.css?v=20261203e">
+<link rel="stylesheet" href="style.css?v=20261203f">
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -24,13 +24,13 @@
   <h2 id="capTitle">正在载入数据…</h2>
   <p id="capText">星点按随机顺序分块传输，先到的部分就是一份均匀的子样本，画面会逐渐变密。</p>
   <div class="cap-nav" id="capNav" hidden>
-    <button id="tourPrev" aria-label="上一站">‹</button><span id="tourStep"></span><button id="tourNext" aria-label="下一站">›</button><button id="tourExit">结束导览</button>
+    <button id="tourPrev" aria-label="上一站" title="上一站（[ 键）">‹</button><span id="tourStep"></span><button id="tourNext" aria-label="下一站" title="下一站（] 键）">›</button><button id="tourExit">结束导览</button>
   </div>
 </section>
 
 <button id="panelToggle" aria-expanded="false" aria-controls="panel">图层与视角</button>
 <aside id="panel">
-  <div class="ptop"><span>图层与视角</span><button id="panelClose" aria-label="收起面板" title="收起面板">✕</button></div>
+  <div class="ptop"><span>图层与视角</span><span class="pbtns"><button id="infoBtn" aria-pressed="false" title="显示 / 隐藏说明文字">说明</button><button id="panelClose" aria-label="收起面板" title="收起面板">✕</button></span></div>
   <div class="sec">
     <h3>视角</h3>
     <div class="views" id="views"></div>
@@ -49,6 +49,7 @@
       <div class="seg" id="segC" role="group" aria-label="着色方式"><button data-v="true" class="on">真实颜色</button><button data-v="method">按测距方法</button></div></div>
     <label class="row">显著度 <span class="rng"><input id="sig" type="range" min="0" max="1" step="0.01" value="0"><output id="sigVal">×1</output></span></label>
     <p class="hint" id="modeHint"></p>
+    <div class="mleg" id="mleg"></div>
     <label class="row">星点数量
       <select id="budget">
         <option value="300000">30 万</option><option value="800000">80 万</option><option value="1600000">160 万</option><option value="1e9">全部</option>
@@ -56,11 +57,13 @@
     </label>
     <label class="row">亮度 <input id="exposure" type="range" min="-2" max="2" step="0.05" value="0"></label>
     <label class="row chk"><input id="rings" type="checkbox" checked> 银盘参考圈</label>
+    <label class="row chk" title="不是 Gaia 数据：旋臂取自 Reid et al. (2019) 的脉泽测距拟合，银棒与盘的尺度为文献典型值，淡出部分为外推"><input id="model" type="checkbox"> 银盘结构示意（旋臂、银棒）</label>
     <label class="row chk" title="星团、矮星系与麦哲伦云里的变星按单星周光距离会沿视线拉成指向太阳的“针”；勾选时放回所属系统的距离"><input id="sys" type="checkbox" checked> 变星归位（星团、矮星系、麦哲伦云）</label>
     <label class="row chk"><input id="lbls" type="checkbox" checked> 名称标注</label>
     <label class="row chk"><input id="spin" type="checkbox"> 自动旋转</label>
   </div>
-  <div class="sec foot"><button id="aboutBtn" class="linkish">数据与方法 →</button></div>
+  <div class="sec foot"><button id="aboutBtn" class="linkish">数据与方法 →</button>
+    <p class="hint kbd">键盘：方向键 / WASD 旋转，Shift + 方向键平移，+ − 或 Q E 缩放，1–8 切换视角，空格自动旋转，[ ] 导览翻页，Esc 结束导览。</p></div>
 </aside>
 
 <div id="progress"><i></i></div>
@@ -86,7 +89,7 @@
   <p><strong>显著度</strong>：造父变星和 RR 天琴变星极其稀少（每几千颗恒星里才有一颗），按真实比例几乎看不见，但它们是测量远处距离的“标准烛光”。显著度滑块从 ×1（真实比例）到 ×1000：变星放大这么多倍，球状星团成员放大它的 0.8 次方倍（并始终加亮 5 倍、画成加大的粉色点，便于辨认），普通恒星逐渐调暗。过了大约三分之一，画面逐步过渡为<b>分布图</b>：拉满时每颗变星一样亮、不分远近与光度，普通恒星只留下淡淡的底色，像人马座星流这样稀疏而遥远的结构才显得出来。每个视角都带有合适的显著度与亮度，切换视角时自动设置。</p>
   <h3>星团与矮星系的“针”</h3>
   <p>一个球状星团或矮星系沿视线方向只有几到几百秒差距深，但单颗变星的周光距离有约 8% 的误差：在 80 kpc 处，它的变星会被拉成一根几千秒差距长、指向太阳的“针”（天文学里叫“上帝之指”）。本页在天球位置、自行和大致距离上挑出 108 个星团与矮星系的 3597 颗变星成员，默认把它们放回<b>所属系统成员的周光距离中位数</b>，只保留与天球上投影大小相当的纵深；面板里取消“星团、矮星系成员归位”即可看到原始测量。这些中位数与文献距离相符到几个百分点（例如玉夫座矮星系 81 / 86 kpc、天龙座 79 / 76 kpc、M3 9.9 / 10.2 kpc），也是周光关系标定的一个独立检验。人马座矮星系本身确实有几千秒差距的纵深，没有做这种处理。</p>
-  <p>大、小麦哲伦云同理：单星周光距离的弥散（拥挤星场里的混合星尤其严重）把大麦云的变星沿视线拉成一道从 25 kpc 贯穿到 100 kpc 的光束。归位时，大麦云天区 15°（小麦云 8°）内、自行相符（中心 8° / 4° 内不要求自行）、距离在 25–110 kpc 的变星，按几何模型（大麦云倾斜圆盘、小麦云平均距离）定位，与模型的偏差先截断在 2.5 倍稳健弥散，再缩到大麦云约 1 kpc（RR 天琴变星）/ 0.6 kpc（造父变星）、小麦云约 2.5 kpc（RR 天琴变星）的纵深；小麦云的造父变星沿视线确有一二十千秒差距的延伸（Ripepi et al. 2017），只截断不缩小。这些纵深是示意性的选择，不是测量结果。</p>
+  <p>大、小麦哲伦云同理：单星周光距离的弥散（拥挤星场里的混合星尤其严重）把大麦云的变星沿视线拉成一道从 25 kpc 贯穿到 100 kpc 的光束。归位时，大麦云天区 15°（小麦云 8°）内、自行相符（中心 8° / 4° 内不要求自行）、距离在 25–110 kpc 的变星，按几何模型（大麦云倾斜圆盘、小麦云平均距离）定位，与模型的偏差先截断在 2.5 倍稳健弥散，再缩到大麦云约 1 kpc（RR 天琴变星）/ 0.6 kpc（造父变星）、小麦云约 2.5 kpc（RR 天琴变星）的纵深；小麦云的造父变星沿视线确有一二十千秒差距的延伸（Ripepi et al. 2017），也按 2.5 kpc 的纵深显示（取消归位可看到原始的视线延伸）。截断用的是平滑的 tanh 压缩，不会在边缘堆出亮带。这些纵深是示意性的选择，不是测量结果。</p>
   <h3>GSP-Phot 距离为何只取 4 kpc 以内</h3>
   <p>DR4 中约一半的源有 GSP-Phot 距离（由视差与 BP/RP 低分辨率光谱联合推算）。以周光关系距离为标尺，它在 4 kpc 内与 RR 天琴变星一致到 1–2%，但越远越被系统性地拉近：10–20 kpc 处偏短约 20%，大、小麦哲伦云的成员星被放到了 8 kpc 左右（真实为 50–62 kpc）。它自带的误差区间也无法剔除这些坏点，所以本页只用 4 kpc 以内的值，麦哲伦云天区内一律不用。银盘层的外缘因此是方法的边界，不是银河的边界。</p>
   <h3>视差零点</h3>
@@ -104,6 +107,10 @@
     <li>默认显示的星团、矮星系与麦哲伦云变星已“归位”（见上），其余变星都是单星周光距离。</li>
     <li>麦哲伦云中的经典造父变星（约 8800 颗）比银河系中 Gaia 测到的（约 6000 颗）还多：银心另一侧的造父变星大多被银盘尘埃挡住，而麦哲伦云正在活跃地形成恒星。</li>
   </ul>
+  <h3>银盘结构示意</h3>
+  <p>面板里的“银盘结构示意”是一张<b>推算的示意图</b>，不是 Gaia 数据：我们身在银盘里，看不到银河系的全貌，所以星点集中在太阳周围，容易让人误以为太阳在中心。示意图画出指数盘（标长 2.6 kpc）、长约 10 kpc、与日心–银心连线成 27° 的银棒，以及 Reid et al. (2019) 用大质量恒星形成区脉泽的三角视差拟合的六条旋臂（对数螺线）；实线部分有脉泽测量，淡出部分是沿同一螺线的外推，银心另一侧基本没有测量。</p>
+  <h3>操作</h3>
+  <p>鼠标或手指拖动旋转、滚轮或双指缩放、右键或双指拖动平移。键盘：方向键 / WASD 旋转，Shift + 方向键平移，+ − 或 Q E 缩放，1–8 切换八个视角，空格开关自动旋转，[ ] 或 PageUp / PageDown 导览翻页，Esc 结束导览。</p>
   <h3>坐标系</h3>
   <p>银心坐标系采用 astropy 默认参数：太阳到银心 8.122 kpc（GRAVITY 2018），太阳高出银盘 20.8 pc。参考圈画在银盘平面上，以银心为圆心。</p>
   <p class="credit">数据：ESA / Gaia / DPAC，Gaia Data Release 4；球状星团星表：H. Baumgardt &amp; E. Vasiliev；球状星团红化：W. E. Harris (2010)。查询与构建脚本见仓库 <code>gaia-dr4/galaxy3d/scripts/</code>。</p>
@@ -112,6 +119,6 @@
 <noscript><p class="nojs">本页需要 JavaScript 与 WebGL。</p></noscript>
 <script src="vendor/three.min.js?v=0.147.0"></script>
 <script src="vendor/OrbitControls.js?v=0.147.0"></script>
-<script src="app.js?v=20261203e"></script>
+<script src="app.js?v=20261203f"></script>
 </body>
 </html>

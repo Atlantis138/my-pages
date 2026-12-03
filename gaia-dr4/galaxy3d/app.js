@@ -7,7 +7,7 @@
   'use strict';
   // bump VER (here and in index.html) whenever app.js, style.css or data/ change: GitHub Pages lets browsers cache
   // files for 10 minutes, and an old app.js or old data chunks mixed with new files break the page
-  var VER = '20261203e';
+  var VER = '20261203f';
   var DATA = 'data/';
   var $ = function (id) { return document.getElementById(id); };
   var isMobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760;
@@ -163,6 +163,61 @@
     ringGroup.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x6d7c93, transparent: true, opacity: 0.6 })));
   })();
 
+  // ---------------- inferred structure of the disc (optional sketch, not Gaia data) ----------------
+  // Spiral arms: log-spiral fits to maser parallaxes of Reid et al. (2019, ApJ 885, 131, Table 2):
+  //   ln(R / R_kink) = -(beta - beta_kink) tan(psi),  psi = psi_< or psi_> on either side of the kink; widths at the kink.
+  //   beta = Galactocentric azimuth, 0 towards the Sun, increasing in the direction of rotation (astropy +Y).
+  // Measured beta ranges are drawn solid, the extrapolation fades out. Bar: half-length 5 kpc, 27 deg from the Sun-centre line,
+  // near end at positive longitudes; exponential disc with a 2.6 kpc scale length (typical literature values).
+  var ARMS = [
+    { n: '矩尺–外臂', b0: -6, b1: 54, bk: 18, rk: 4.46, p1: -1.0, p2: 19.5, w: 0.14, ex: [40, 160] },
+    { n: '外臂', b0: -16, b1: 71, bk: 18, rk: 12.24, p1: 3.0, p2: 9.4, w: 0.65, ex: [40, 120] },
+    { n: '盾牌–半人马臂', b0: 0, b1: 104, bk: 23, rk: 4.91, p1: 14.1, p2: 12.1, w: 0.23, ex: [40, 170] },
+    { n: '人马–船底臂', b0: 2, b1: 97, bk: 24, rk: 6.04, p1: 17.1, p2: 1.0, w: 0.27, ex: [50, 170] },
+    { n: '本地臂（猎户臂）', b0: -8, b1: 34, bk: 9, rk: 8.26, p1: 11.4, p2: 11.4, w: 0.31, ex: [15, 15] },
+    { n: '英仙臂', b0: -23, b1: 115, bk: 40, rk: 8.87, p1: 10.3, p2: 8.7, w: 0.35, ex: [40, 170] }
+  ];
+  var D2R = Math.PI / 180;
+  function armR(a, b) { return a.rk * Math.exp(-(b - a.bk) * D2R * Math.tan((b < a.bk ? a.p1 : a.p2) * D2R)); }
+  function armXZ(a, b) { var R = armR(a, b); return [-R * Math.cos(b * D2R), -R * Math.sin(b * D2R)]; }   // three.js (x, z)
+  var modelGroup = null;
+  function makeModel() {
+    var N = 1024, S = 44, k = N / S, c = N / 2, cv = document.createElement('canvas'); cv.width = cv.height = N;
+    var g = cv.getContext('2d');
+    var P = function (xz) { return [c + xz[0] * k, c + xz[1] * k]; };
+    var rg = g.createRadialGradient(c, c, 0, c, c, 21 * k);
+    for (var i = 0; i <= 14; i++) { var R = i * 1.5; rg.addColorStop(R / 21, 'rgba(255,224,182,' + (0.32 * Math.exp(-R / 2.6)).toFixed(4) + ')'); }
+    g.fillStyle = rg; g.fillRect(0, 0, N, N);
+    g.save(); g.translate(c, c); g.rotate(27 * D2R); g.scale(1, 0.3);
+    var bg = g.createRadialGradient(0, 0, 0, 0, 0, 5 * k); bg.addColorStop(0, 'rgba(255,214,160,0.6)'); bg.addColorStop(0.6, 'rgba(255,214,160,0.25)'); bg.addColorStop(1, 'rgba(255,214,160,0)');
+    g.fillStyle = bg; g.beginPath(); g.arc(0, 0, 5 * k, 0, 2 * Math.PI); g.fill(); g.restore();
+    g.lineCap = 'round';
+    ARMS.forEach(function (a) {
+      var lo = a.b0 - a.ex[0], hi = a.b1 + a.ex[1];
+      for (var pass = 0; pass < 3; pass++) {
+        g.lineWidth = Math.max(0.3, a.w) * k * (0.5 + pass * 0.6);
+        for (var b = lo; b < hi; b += 1.5) {
+          var f = b < a.b0 ? 1 - (a.b0 - b) / a.ex[0] : b > a.b1 ? 1 - 0.75 * (b - a.b1) / a.ex[1] : 1;
+          if (armR(a, b) < 2.6 || armR(a, b) > 18) continue;
+          var p0 = P(armXZ(a, b)), p1 = P(armXZ(a, b + 1.5));
+          g.strokeStyle = 'rgba(160,195,255,' + (0.075 * f).toFixed(4) + ')';
+          g.beginPath(); g.moveTo(p0[0], p0[1]); g.lineTo(p1[0], p1[1]); g.stroke();
+        }
+      }
+    });
+    var tex = new THREE.CanvasTexture(cv);
+    var mesh = new THREE.Mesh(new THREE.PlaneGeometry(S, S), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: HDR ? 0.4 : 0.7,
+      blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false }));
+    mesh.rotation.x = -Math.PI / 2; mesh.renderOrder = -1;
+    modelGroup = new THREE.Group(); modelGroup.add(mesh); scene.add(modelGroup);
+    ARMS.forEach(function (a) {
+      var b = a.n === '外臂' ? 20 : a.n === '本地臂（猎户臂）' ? 22 : Math.min(a.b1, a.bk + 30), xz = armXZ(a, b);
+      addLabel(a.n, [xz[0], 0, xz[1]], 'model', 0, 60);
+    });
+    addLabel('银棒', [-3.6 * Math.cos(27 * D2R), 0, -3.6 * Math.sin(27 * D2R)], 'model', 0, 60);
+    placeLabels();
+  }
+
   // ---------------- labels ----------------
   var labelsEl = $('labels'), labels = [];
   function addLabel(text, pos, cls, near, far) {
@@ -214,8 +269,8 @@
       L.methods = ms;
       var li = document.createElement('li');
       li.innerHTML = '<input type="checkbox" checked aria-label="' + L.name + '"><span class="nm"><span class="sw"></span>' + L.name +
-        '</span><span class="ct" id="ct_' + L.id + '"></span><span class="ds">' + L.desc + ' <span class="mt">' +
-        ms.map(function (m) { return '<i style="color:' + METHOD[m].color + '">' + METHOD[m].name + '</i>'; }).join(' · ') + '</span></span>';
+        '</span><span class="ct" id="ct_' + L.id + '"></span><span class="mt">' +
+        ms.map(function (m) { return '<i style="color:' + METHOD[m].color + '">' + METHOD[m].name + '</i>'; }).join(' · ') + '</span><span class="ds">' + L.desc + '</span>';
       var cb = li.querySelector('input');
       L.cb = cb;
       cb.addEventListener('change', function () { setLayer(L, cb.checked); allocate(); });
@@ -281,12 +336,47 @@
     LAYERS.forEach(function (L) { setLayer(L, true); }); allocate();
   }
   $('tourStart').onclick = function () { showTour(0); };
+  // ---------------- keyboard ----------------
+  // arrows / WASD: orbit (Shift: pan) · + - / Q E: zoom · 1-8: views · space: auto-rotate · [ ] or PageUp/PageDown: tour · Esc: end tour
+  var held = {};
+  var MOVE = { ArrowLeft: 1, ArrowRight: 1, ArrowUp: 1, ArrowDown: 1, KeyA: 1, KeyD: 1, KeyW: 1, KeyS: 1, KeyQ: 1, KeyE: 1, Equal: 1, Minus: 1, NumpadAdd: 1, NumpadSubtract: 1 };
+  function typing(e) { var t = e.target; return t.closest && (t.closest('select,textarea,dialog,input[type=range]') || (t.matches('input') && !/checkbox|radio/.test(t.type))); }
   addEventListener('keydown', function (e) {
-    if (tourIdx < 0 || e.target.closest('input,select,textarea,dialog,#hrd')) return;
-    if (e.key === 'ArrowRight') showTour(tourIdx + 1);
-    else if (e.key === 'ArrowLeft') showTour(tourIdx - 1);
-    else if (e.key === 'Escape') $('tourExit').onclick();
+    if (typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (MOVE[e.code]) { held[e.code] = true; held.shift = e.shiftKey; tween = null; e.preventDefault(); dirty(); return; }
+    if (e.target.closest && e.target.closest('button,#hrd,a')) { if (e.key === ' ' || e.key === 'Enter') return; }
+    var vk = Object.keys(V);
+    if (/^Digit[1-8]$/.test(e.code) && vk[+e.code.slice(5) - 1]) { var k = vk[+e.code.slice(5) - 1]; endTour(); goView(k); setCaptionForView(k); history.replaceState(null, '', '#' + k); }
+    else if (e.code === 'Space') { e.preventDefault(); $('spin').checked = !$('spin').checked; $('spin').onchange(); }
+    else if (e.key === ']' || e.key === 'PageDown') { e.preventDefault(); showTour(tourIdx < 0 ? 0 : tourIdx + 1); }
+    else if (e.key === '[' || e.key === 'PageUp') { e.preventDefault(); if (tourIdx >= 0) showTour(tourIdx - 1); }
+    else if (e.key === 'Escape' && tourIdx >= 0) $('tourExit').onclick();
   });
+  addEventListener('keyup', function (e) { delete held[e.code]; held.shift = e.shiftKey; });
+  addEventListener('blur', function () { held = {}; });
+  var kbSph = new THREE.Spherical(), kbOff = new THREE.Vector3(), kbV = new THREE.Vector3(), kbLast = 0;
+  function keyMove(now) {
+    var dt = Math.min(0.05, (now - (kbLast || now)) / 1000); kbLast = now;
+    var h = (held.ArrowLeft || held.KeyA ? 1 : 0) - (held.ArrowRight || held.KeyD ? 1 : 0);
+    var v = (held.ArrowUp || held.KeyW ? 1 : 0) - (held.ArrowDown || held.KeyS ? 1 : 0);
+    var z = (held.Equal || held.NumpadAdd || held.KeyE ? 1 : 0) - (held.Minus || held.NumpadSubtract || held.KeyQ ? 1 : 0);
+    if (!h && !v && !z) { kbLast = 0; return false; }
+    kbOff.copy(camera.position).sub(controls.target);
+    if (held.shift && (h || v)) {          // pan in the screen plane, speed proportional to the distance
+      var r = kbOff.length() * 0.7 * dt;
+      kbV.setFromMatrixColumn(camera.matrix, 0).multiplyScalar(-h * r); controls.target.add(kbV); camera.position.add(kbV);
+      kbV.setFromMatrixColumn(camera.matrix, 1).multiplyScalar(v * r); controls.target.add(kbV); camera.position.add(kbV);
+    } else if (h || v) {
+      kbSph.setFromVector3(kbOff); kbSph.theta += h * 1.3 * dt; kbSph.phi = Math.min(Math.PI - 0.01, Math.max(0.01, kbSph.phi - v * 1.1 * dt));
+      kbOff.setFromSpherical(kbSph); camera.position.copy(controls.target).add(kbOff);
+    }
+    if (z) {
+      kbOff.copy(camera.position).sub(controls.target);
+      var len = Math.min(controls.maxDistance, Math.max(controls.minDistance, kbOff.length() * Math.exp(-z * 1.4 * dt)));
+      camera.position.copy(controls.target).add(kbOff.setLength(len));
+    }
+    return true;
+  }
   $('tourNext').onclick = function () { showTour(tourIdx + 1); };
   $('tourPrev').onclick = function () { showTour(tourIdx - 1); };
   $('tourExit').onclick = function () { endTour(); $('capKicker').textContent = '自由浏览'; $('capTitle').textContent = '拖动旋转，滚轮或双指缩放'; $('capText').textContent = '右侧面板可切换图层与视角；“数据与方法”说明每一层距离的来源。'; };
@@ -307,6 +397,8 @@
     this.textContent = m ? '+' : '–'; this.setAttribute('aria-label', m ? '展开说明' : '收起说明'); this.setAttribute('aria-expanded', String(!m));
   };
   $('aboutBtn').onclick = function () { $('about').showModal(); };
+  $('infoBtn').onclick = function () { var on = document.body.classList.toggle('verbose'); this.setAttribute('aria-pressed', String(on)); };
+  $('model').onchange = function () { if (!modelGroup) makeModel(); modelGroup.visible = this.checked; labels.forEach(function (l) { if (l.el.classList.contains('model')) l.el.style.display = modelGroup.visible ? '' : 'none'; }); dirty(); };
   $('rings').onchange = function () { ringGroup.visible = this.checked; labels.forEach(function (l) { if (l.el.classList.contains('ring')) l.el.style.display = ringGroup.visible ? '' : 'none'; }); dirty(); };
   $('sys').onchange = function () { st.sys = this.checked; allocate(); };
   $('lbls').onchange = function () { labelsEl.style.display = this.checked ? '' : 'none'; dirty(); };
@@ -345,7 +437,8 @@
       ' 近处的视差样本一点约代表 67 颗星，更远的 GSP-Phot 样本约 333 颗，热 O、B 星、白矮星与变星一点即一颗。' +
       (st.sig > 0 ? ' 显著度 ×' + G + '：变星放大 ' + G + ' 倍、球状星团 ' + Math.round(5 * Math.pow(G, 0.8)) + ' 倍，普通恒星调暗到 ' + Math.round(100 * Math.pow(10, -st.sig)) + '%' +
         (sigFlat() > 0.01 ? '，并' + (sigFlat() > 0.99 ? '完全' : '逐渐') + '变成分布图：每颗变星一样亮，不分远近与光度。' : '。') : ' 显著度 ×1：真实比例（只有球状星团为便于辨认加亮了 5 倍）。') +
-      (st.method ? '<span class="mleg">' + Object.keys(METHOD).filter(function (m) { return used[m]; }).map(function (m) { return '<i style="color:' + METHOD[m].color + '">● ' + METHOD[m].name + '</i>'; }).join('') + '</span>' : '');
+      '';
+    $('mleg').innerHTML = st.method ? Object.keys(METHOD).filter(function (m) { return used[m]; }).map(function (m) { return '<i style="color:' + METHOD[m].color + '">● ' + METHOD[m].name + '</i>'; }).join('') : '';
   }
   var budgetSel = $('budget');
   budgetSel.value = isMobile ? '800000' : '1600000';
@@ -501,7 +594,7 @@
   }
   function frame(now) {
     requestAnimationFrame(frame);
-    var moving = stepTween(now);
+    var moving = stepTween(now) | keyMove(now);
     var ch = controls.update();
     if (!(needs || moving || ch || controls.autoRotate)) return;
     needs = false;

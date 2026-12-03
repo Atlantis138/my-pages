@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>宇宙网 · 三维宇宙地图</title>
+<meta name="description" content="以银河系为中心，用 2M++、Cosmicflows-4、SDSS、BOSS 与 DESI 等巡天的数百万个真实星系红移，把星系群、超星系团、长城、空洞与宇宙网放回三维空间，一直延伸到宇宙微波背景。">
+<link rel="stylesheet" href="style.css?v=20261204a">
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="labels"></div>
+
+<header id="head">
+  <a class="back" href="../">← 宇宙网专题</a>
+  <h1>三维宇宙地图</h1>
+  <p class="sub"><span id="nshown">—</span> 个星系与类星体的三维位置</p>
+  <p class="sub load" id="loadInfo" aria-live="polite"></p>
+</header>
+
+<section id="caption" aria-live="polite">
+  <button id="capMin" aria-label="收起说明" aria-expanded="true">–</button>
+  <div class="cap-k" id="capKicker">导览</div>
+  <h2 id="capTitle">正在载入数据…</h2>
+  <p id="capText">星系按随机顺序分块传输，先到的部分就是一份均匀的子样本，画面会逐渐变密。</p>
+  <div id="capFig"></div>
+  <div class="cap-nav" id="capNav" hidden>
+    <button id="tourPrev" aria-label="上一站" title="上一站（[ 键）">‹</button><span id="tourStep"></span><button id="tourNext" aria-label="下一站" title="下一站（] 键）">›</button><button id="tourExit">结束导览</button>
+  </div>
+</section>
+
+<div id="nav">
+  <div class="seg" id="modeSeg" role="group" aria-label="移动方式">
+    <button data-m="orbit" class="on" aria-pressed="true" title="沙盘：围绕一个中心旋转、缩放（F 键切换）">◎ 沙盘</button><button data-m="fly" aria-pressed="false" title="漫游：在宇宙中飞行（F 键切换）">➤ 漫游</button>
+  </div>
+  <div id="flyHud"><button id="spdDn" aria-label="减速" title="减速（− 键）">−</button><span id="spd" aria-live="polite">×1</span><button id="spdUp" aria-label="加速" title="加速（+ 键）">+</button></div>
+</div>
+<div id="joy" aria-hidden="true"><i></i></div>
+
+<div id="scale" aria-hidden="true">
+  <div id="scaleBar"><i></i><span id="scaleTxt"></span></div>
+  <div id="whereTxt"></div>
+</div>
+
+<div id="zoomRail" role="group" aria-label="尺度">
+  <button data-z="lg" title="本星系群：约 300 万光年">10<sup>6</sup></button>
+  <button data-z="lv" title="近邻星系：约 3000 万光年">10<sup>7</sup></button>
+  <button data-z="virgo" title="本超星系团：约 3 亿光年">10<sup>8</sup></button>
+  <button data-z="web" title="宇宙网：约 30 亿光年">10<sup>9</sup></button>
+  <button data-z="deep" title="深空：约 300 亿光年">10<sup>10</sup></button>
+  <span>光年</span>
+</div>
+
+<button id="panelToggle" aria-expanded="false" aria-controls="panel">图层与视角</button>
+<aside id="panel">
+  <div class="ptop"><span>图层与视角</span><span class="pbtns"><button id="infoBtn" aria-pressed="false" title="显示 / 隐藏说明文字">说明</button><button id="panelClose" aria-label="收起面板" title="收起面板">✕</button></span></div>
+  <div class="sec">
+    <h3>视角</h3>
+    <div class="views" id="views"></div>
+    <button class="tour" id="tourStart">▶ 开始导览</button>
+  </div>
+  <div class="sec">
+    <h3>巡天 <span class="hint">每个点是一个有红移的真实星系（或类星体）。各层已互相去重：同一个星系只出现一次</span></h3>
+    <ul id="layers"></ul>
+  </div>
+  <div class="sec">
+    <h3>结构 <span class="hint">由上面的数据推算或测得的结构；空洞与纤维是巡天团队发布的星表，超星系团轮廓由本页从 2M++ 计算</span></h3>
+    <label class="row chk" title="Tempel et al. (2014) 用 Bisous 模型在 SDSS 星系中找出的 1.5 万条纤维的脊线"><input id="fil" type="checkbox"> 宇宙纤维脊线（SDSS）</label>
+    <label class="row chk" title="DESIVAST（DESI DR1 空洞星表）中 VoidFinder 找出的 3765 个空洞，画成淡蓝色的雾"><input id="voidCb" type="checkbox"> 宇宙空洞（DESI）</label>
+    <label class="row chk" title="2M++ 星系的 K 波段光度密度，经选择效应改正、5 Mpc 高斯平滑，画出密度为平均 2.5 倍与 5 倍的等值面"><input id="iso" type="checkbox"> 超星系团轮廓（2M++ 密度）</label>
+    <label class="row chk" title="银道面附近 ±8° 内，银河系本身的尘埃与恒星挡住了河外星系：这里的星系大多没有被巡天测到"><input id="zoa" type="checkbox"> 银道遮挡带</label>
+    <label class="row chk" title="以 DESI 亮红星系实测相关函数峰值为半径的球：重子声学振荡留下的标准尺"><input id="baoCb" type="checkbox"> 重子声学振荡标尺</label>
+    <label class="row chk" title="Planck 2018 SMICA 温度图，放在最后散射面的共动距离上"><input id="cmbCb" type="checkbox" checked> 宇宙微波背景</label>
+  </div>
+  <div class="sec">
+    <h3>显示</h3>
+    <div class="ctl"><span>亮度依据</span>
+      <div class="seg" id="segW" role="group" aria-label="亮度依据"><button data-v="count" class="on" title="每个星系一样亮：看星系分布在哪里">星系数</button><button data-v="lum" title="亮度正比于星系光度：看光与质量集中在哪里">光度</button></div></div>
+    <div class="ctl"><span>着色</span>
+      <div class="seg" id="segC" role="group" aria-label="着色方式"><button data-v="true" class="on">星系颜色</button><button data-v="survey">按巡天</button></div></div>
+    <label class="row" title="巡天只能看到足够亮的星系：越远，进入样本的越少。向右按距离加亮远处的星系，补偿这种选择效应（每个巡天按自己的径向密度改正）">远处补偿 <span class="rng"><input id="comp" type="range" min="0" max="1" step="0.05" value="0.6"><output id="compVal">60%</output></span></label>
+    <p class="hint" id="modeHint"></p>
+    <div class="mleg" id="mleg"></div>
+    <label class="row">星点数量
+      <select id="budget">
+        <option value="1000000">100 万</option><option value="2000000">200 万</option><option value="3500000">350 万</option><option value="6000000">600 万</option><option value="1e9">全部</option>
+      </select>
+    </label>
+    <label class="row">亮度 <span class="rng"><input id="exposure" type="range" min="-2" max="2" step="0.05" value="0"><output id="expVal">×1.0</output></span></label>
+    <label class="row" title="星点的轮廓：向左是柔和的光斑，向右是锐利的点；总亮度不变">锐度 <span class="rng"><input id="sharp" type="range" min="0" max="1" step="0.05" value="0.6"><output id="sharpVal">锐利</output></span></label>
+    <label class="row chk" title="只显示穿过画面中心、垂直于视线的一层星系，像经典的巡天“切片图”。三维点云叠在一起时，纤维和空洞会被前后的星系填平；切片能让它们清楚地显现出来。旋转时切面跟着转"><input id="slab" type="checkbox"> 切片：只看画面中心的一层</label>
+    <label class="row" id="slabRow" title="切片的厚度随缩放变化，始终是视野大小的固定比例">切片厚度 <span class="rng"><input id="slabW" type="range" min="0" max="1" step="0.02" value="0.4"><output id="slabVal"></output></span></label>
+    <label class="row chk" title="星系团里的星系各自在团内高速运动，红移把它们沿视线拉成指向我们的“上帝之指”。勾选时按星系群把它们收回团内（星系群表来自各巡天团队）"><input id="sys" type="checkbox" checked> 消除“上帝之指”</label>
+    <label class="row chk" title="超星系坐标：以本超星系团所在的平面为水平面。银道坐标：以银河系的盘面为水平面"><input id="sgf" type="checkbox"> 以超星系面为水平面</label>
+    <label class="row chk"><input id="rings" type="checkbox" checked> 距离参考圈</label>
+    <label class="row chk"><input id="lbls" type="checkbox" checked> 名称标注</label>
+    <label class="row chk"><input id="spin" type="checkbox"> 自动旋转</label>
+  </div>
+  <div class="sec foot"><button id="aboutBtn" class="linkish">数据与方法 →</button>
+    <p class="hint kbd">F 切换沙盘 / 漫游。沙盘：方向键 / WASD 旋转，Shift + 方向键平移，+ − 或 Q E 缩放。漫游：WASD 移动，Q E 下降上升，方向键转向，Shift 加速，+ − 调速度。1–9 切换视角，空格自动旋转，[ ] 导览翻页，Esc 结束导览。双击设中心（漫游中为转向），点带圆圈的名称飞过去。</p></div>
+</aside>
+
+<div id="progress"><i></i></div>
+
+<dialog id="about">
+  <form method="dialog"><button class="close" aria-label="关闭">✕</button></form>
+  <h2>数据与方法</h2>
+  <p>本页把多个公开巡天的星系“拼”进同一个三维空间。每个光点都是一个测到红移（或直接测到距离）的真实天体；没有任何模拟或示意的星系。各巡天覆盖的天区、深度和选星标准都不同，所以拼起来的宇宙有明显的“接缝”与空白：它们本身就是人类观测能力的边界。</p>
+  <table>
+    <tr><th>图层</th><th>来源</th><th>天体数</th><th>距离</th></tr>
+    <tbody id="aboutRows"></tbody>
+  </table>
+  <h3>统一坐标</h3>
+  <p>所有位置都换算到同一个坐标系：以银河系中心为原点、银道面为水平面（可在面板里改用超星系面），单位是百万秒差距（Mpc，1 Mpc ≈ 326 万光年）。天球方向一律转成银道坐标；红移先换到宇宙微波背景静止系（扣除太阳相对 CMB 369.8 km/s 的运动，Planck 2018），再按平直 ΛCDM 宇宙学（<i>H</i><sub>0</sub> = 70 km/s/Mpc，Ω<sub>m</sub> = 0.3）换算成<b>共动距离</b>。用了其他宇宙学参数的星表（Tempel 等 2017 用 Planck 参数，DESIVAST 以 <i>h</i><sup>−1</sup> Mpc 为单位）都先还原成红移，再按同一套参数换算，避免不同来源的距离尺度错位。</p>
+  <h3>近处：直接测距</h3>
+  <p>在几千万光年以内，星系自身的运动（本动速度，几百 km/s）在红移里占的比例很大，红移给出的距离并不可靠：例如室女座星系团按红移在约 22 Mpc，直接测距却是 16.5 Mpc（我们正被它吸引过去）。所以：</p>
+  <ul>
+    <li><b>本星系群</b>（McConnachie 2012）与<b>近邻星系</b>（Karachentsev 等 2013 的 11 Mpc 内星系表）直接用造父变星、红巨星支顶端（TRGB）等方法测得的距离；</li>
+    <li>3500 km/s（约 50 Mpc）以内的其余星系，用 <b>Cosmicflows-4</b>（Tully 等 2023）中星系群的直接测距修正：在红移空间里把各星系群“测距 ÷ 红移距离”的比值做平滑插值，按星系所在位置改正，并在 2000–3500 km/s 之间平滑过渡回红移距离；</li>
+    <li>更远处的本动速度相对很小，一律用红移距离。</li>
+  </ul>
+  <p>面板里可以单独打开 Cosmicflows-4 的 5.6 万个直接测距星系作对照：它们的单星测距误差约 20%，所以同一个星系团会沿视线散开，这是测距方法的局限，不是真实结构。</p>
+  <h3>去重</h3>
+  <p>同一个星系常被多个巡天测过。拼合时按天球位置交叉认证（2–300 角秒，视星表的定位精度），每个星系只保留一次，优先级为：本星系群 &gt; 近邻星系 &gt; 2M++ &gt; DESI &gt; SDSS 主样本 &gt; BOSS / eBOSS；类星体优先保留 DESI 的测量。</p>
+  <h3>“上帝之指”</h3>
+  <p>星系团里的星系以每秒上千公里的速度绕团运动，红移因此混入了这部分速度，整团星系在红移空间里被拉成一根根指向我们的长条。默认按各巡天团队发布的星系群表（2M++ 自带的星系群、Tempel 等 2017 的 SDSS 星系群、DESI DR1 BGS 星系群表）把成员星系沿视线收拢：让每个群在视线方向的弥散等于它在天球上的展布所对应的大小（假设星系群近似球对称）。SDSS 用 Tempel 等给出的改正距离。取消“消除上帝之指”即可看到原始的红移空间。</p>
+  <h3>亮度与颜色</h3>
+  <p><b>星系数</b>：每个星系一样亮，看分布；<b>光度</b>：亮度正比于星系的光度（各巡天的绝对星等统一换算到近似的 <i>r</i> 波段；2M++ 与近邻星系由 <i>K</i> 波段按典型颜色 <i>r</i> − <i>K</i> ≈ 2.65 换算），看光和质量集中在哪里。<b>远处补偿</b>：每个巡天只收录比某个亮度更亮的星系，越远的地方只剩越亮的星系，密度就越低。本页按每个图层自己的“星系数密度—距离”曲线，给远处的星系乘上补偿系数（最多 200 倍），滑块调的是补偿的程度。</p>
+  <p><b>星系颜色</b>是静止系 <i>g</i> − <i>r</i> 颜色：SDSS 取 Tempel 等的 k 改正绝对星等，DESI 由观测颜色粗略扣除红移的影响，2M++ 与近邻星系由哈勃形态类型换算（椭圆星系偏橙黄，旋涡与不规则星系偏蓝白）。更远的示踪天体按类型着色：亮红星系（LRG）橙红、发射线星系（ELG）蓝、类星体淡紫。</p>
+  <h3>结构星表</h3>
+  <ul>
+    <li><b>宇宙纤维</b>：Tempel 等（2014）用 Bisous 标记点过程在 SDSS DR8 星系中找出的 15 421 条纤维脊线。原表的坐标是 SDSS 巡天坐标下、Ω<sub>m</sub> = 0.27 的 <i>h</i><sup>−1</sup> Mpc 距离，本页逐点换回天球方向与红移再重新定位（核对：纤维点周围 3 Mpc 内的星系数是随机位置的 7 倍）。</li>
+    <li><b>空洞</b>：DESIVAST（DESI DR1 空洞星表）中 VoidFinder 算法在体积完备样本（<i>M<sub>r</sub></i> &lt; −20，<i>z</i> &lt; 0.24）里找到的空洞，每个空洞是若干球的并集；本页在这些球的并集里均匀撒点，画成淡蓝色的雾。</li>
+    <li><b>超星系团轮廓</b>：本页由 2M++ 自己算出：每个星系按 <i>K</i> 波段光度加权，并按 <i>K</i> 波段光度函数（Kochanek 等 2001）改正星等极限造成的缺失；在 4 Mpc 的网格上做 5 Mpc 的高斯平滑，画出光度密度为平均值 2.5 倍与 5 倍的等值面。银道遮挡带里星系缺失，那里的密度被低估。</li>
+    <li><b>重子声学振荡</b>：见下。</li>
+  </ul>
+  <h3>重子声学振荡</h3>
+  <p id="baoAbout"></p>
+  <h3>宇宙微波背景</h3>
+  <p>最外层的球面是 Planck 卫星 2018 年发布的 SMICA 温度图（±300 μK），放在最后散射面（<i>z</i> ≈ 1090）的共动距离上：在本页的宇宙学参数下约 <span id="cmbR"></span>。那是宇宙约 38 万岁时光子与物质分离的地方，也是我们原则上能用光看到的最远处。它与最远的类星体之间的大片空白，是还没有被（也几乎不可能被）星系巡天填满的部分。</p>
+  <h3>读图须知</h3>
+  <ul>
+    <li>楔形、扇形的边界是巡天的天区边界；DESI DR1 的天区还很零碎，更完整的 DR2 尚未公开。</li>
+    <li>每个巡天在近处密、远处稀：这是星等极限造成的选择效应，不是宇宙越远越空。</li>
+    <li>银道面方向有一道“缺口”：银河系自己的尘埃和恒星挡住了那里的星系（银道遮挡带）。巨引源正好藏在它后面。</li>
+    <li>红移空间里还有一种相反的畸变（凯泽效应：星系向结构中心的整体下落把墙在视线方向压扁），本页没有改正。</li>
+    <li>距离尺度取决于 <i>H</i><sub>0</sub>：采用 67.4（Planck）时所有红移距离要放大 4%，采用 73（造父变星—超新星）时缩小 4%。</li>
+  </ul>
+  <h3>操作</h3>
+  <p>沙盘：拖动旋转，滚轮或双指缩放，右键 / Shift + 拖动平移，双击把那里设为中心。漫游：拖动环顾，WASD（或左下摇杆）飞行，速度随所在位置的尺度自动变化。右侧的尺度栏（10<sup>6</sup>–10<sup>10</sup> 光年）一键跳到不同尺度；点击带圆圈的名称飞过去。</p>
+  <p class="credit">数据：2M++（Lavaux &amp; Hudson 2011）；2MASS 红移巡天（Huchra 等 2012）；Cosmicflows-4（Tully 等 2023）；Karachentsev 等（2013）；McConnachie（2012）；SDSS DR12 星系群（Tempel 等 2017）与纤维（Tempel 等 2014），SDSS DR17（Abdurro'uf 等 2022）；DESI DR1（DESI Collaboration 2025）：BGS 星系群表、LSS 聚类星表、DESIVAST 空洞星表；Planck 2018 SMICA（Planck Collaboration 2020）。星表经 VizieR（CDS）获取。查询与构建脚本见仓库 <code>cosmic-web/map3d/scripts/</code>。</p>
+</dialog>
+
+<noscript><p class="nojs">本页需要 JavaScript 与 WebGL。</p></noscript>
+<script src="vendor/three.min.js?v=0.147.0"></script>
+<script src="vendor/OrbitControls.js?v=0.147.0"></script>
+<script src="app.js?v=20261204a"></script>
+</body>
+</html>

@@ -5,6 +5,9 @@
  */
 (function () {
   'use strict';
+  // bump VER (here and in index.html) whenever app.js, style.css or data/ change: GitHub Pages lets browsers cache
+  // files for 10 minutes, and an old app.js or old data chunks mixed with new files break the page
+  var VER = '20261203b';
   var DATA = 'data/';
   var $ = function (id) { return document.getElementById(id); };
   var isMobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760;
@@ -312,7 +315,7 @@
   }
   function load(n) {
     inflight++;
-    fetch(DATA + n.L.files[n.i][0]).then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(function (buf) {
+    fetch(DATA + n.L.files[n.i][0] + '?v=' + VER).then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(function (buf) {
       addChunk(n.L, n.i, buf); bytesDone += buf.byteLength;
     }).catch(function (e) { console.error('chunk', n.L.id, n.i, e); n.L.req[n.i] = false; })
       .then(function () { inflight--; if (queue.length) load(queue.shift()); progress(); });
@@ -409,7 +412,7 @@
 
   // ---------------- boot ----------------
   if (!renderer.capabilities.isWebGL2 && !renderer.getContext()) { $('capTitle').textContent = '此浏览器不支持 WebGL'; return; }
-  fetch(DATA + 'manifest.json').then(function (r) { return r.json(); }).then(function (M) {
+  fetch(DATA + 'manifest.json?v=' + VER).then(function (r) { return r.json(); }).then(function (M) {
     MAN = M;
     LAYERS.forEach(function (L) {
       var m = M[L.id]; if (!m) { L.count = 0; L.files = []; L.req = []; return; }

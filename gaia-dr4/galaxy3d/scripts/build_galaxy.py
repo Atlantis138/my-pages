@@ -1,0 +1,178 @@
+"""Build the binary point layers for the Gaia DR4 3D galaxy page.
+
+usage: python build_galaxy.py <workdir> <outdir>
+workdir holds the downloaded CSV chunks (nb/, hot/, rr/, cep/, gc/, mc_s.csv) and ext/gc_orbits.txt
+(Baumgardt & Vasiliev globular-cluster table, https://people.smp.uq.edu.au/HolgerBaumgardt/globular/orbits_table.txt).
+
+Every layer is written as shuffled chunks of 8-byte records:
+    int16 x, y, z   position inside the layer's bounding box (quantised, kpc)
+    uint8 c         colour code (meaning depends on layer: BP-RP bin, or class)
+    uint8 m         brightness code (absolute magnitude bin)
+Because rows are shuffled, any prefix of a layer is a uniform random subsample,
+so the viewer can stream chunks progressively and stop at any point budget.
+Galactocentric frame: astropy Galactocentric defaults (R0 = 8.122 kpc, z_sun = 20.8 pc).
+Output axes are (X, Z, -Y) so that +y is the north Galactic pole in three.js.
+"""
+import sys, os, glob, json, numpy as np, pandas as pd
+import astropy.units as u
+from astropy.coordinates import SkyCoord, Galactocentric
+
+W, OUT = sys.argv[1], sys.argv[2]
+os.makedirs(OUT, exist_ok=True)
+rng = np.random.default_rng(20261202)
+N_GAIA = 2_000_033_276                       # rows in gaiadr4.gaia_source
+LAM = 1.90                                   # Wesenheit coefficient W = G - 1.90 (BP-RP)
+MU_LMC, D_LMC, D_SMC = 18.477, 49.59, 62.44  # Pietrzynski+2019, Graczyk+2020 (kpc)
+CHUNK = 200_000
+summary = {}
+
+
+def load(d):
+    fs = sorted(glob.glob(f"{W}/{d}/part*.csv"))
+    return pd.concat([pd.read_csv(f, low_memory=False) for f in fs], ignore_index=True)
+
+
+def galcen(l, b, dist_kpc):
+    c = SkyCoord(l=np.asarray(l) * u.deg, b=np.asarray(b) * u.deg, distance=np.asarray(dist_kpc) * u.kpc, frame="galactic")
+    g = c.transform_to(Galactocentric())
+    return np.stack([g.x.to_value(u.kpc), g.z.to_value(u.kpc), -g.y.to_value(u.kpc)], 1)
+
+
+def code_bprp(x):  # BP-RP in [-0.6, 4.5] -> 0..255
+    return np.clip(np.round((np.nan_to_num(x, nan=1.0) + 0.6) / 5.1 * 255), 0, 255).astype(np.uint8)
+
+
+def code_mag(M):  # absolute mag in [-10, 16] -> 255..0 (brighter = larger)
+    return np.clip(np.round((16 - np.nan_to_num(M, nan=8.0)) / 26 * 255), 0, 255).astype(np.uint8)
+
+
+def write_layer(name, xyz, c, m, meta):
+    xyz, c, m = np.asarray(xyz), np.asarray(c, np.uint8), np.asarray(m, np.uint8)
+    n = len(xyz)
+    p = rng.permutation(n); xyz, c, m = xyz[p], c[p], m[p]
+    lo = xyz.min(0); hi = xyz.max(0); span = np.maximum(hi - lo, 1e-6)
+    q = np.round((xyz - lo) / span * 65534 - 32767).astype(np.int16)
+    rec = np.zeros(n, dtype=[("p", "<i2", 3), ("c", "u1"), ("m", "u1")])
+    rec["p"] = q; rec["c"] = c; rec["m"] = m
+    files = []
+    for k in range(0, n, CHUNK):
+        fn = f"{name}_{k // CHUNK:02d}.bin"
+        rec[k:k + CHUNK].tofile(f"{OUT}/{fn}"); files.append([fn, int(min(CHUNK, n - k))])
+    meta.update(dict(count=int(n), lo=lo.round(5).tolist(), hi=hi.round(5).tolist(), files=files))
+    summary[name] = meta
+    print(f"{name:5s} {n:>9,d} points  {len(files)} files  bbox {lo.round(1)} .. {hi.round(1)}", flush=True)
+
+
+def plx_corr(d):
+    tpb = d.tentative_parallax_bias if "tentative_parallax_bias" in d else -0.05
+    return d.parallax - pd.Series(tpb, index=d.index).fillna(-0.05)
+
+
+# ---------- 1. solar neighbourhood: uniform 1.5 % random subsample, parallax distances ----------
+if glob.glob(f"{W}/nb/part*.csv"):
+    d = load("nb"); d = d[pd.to_numeric(d.parallax, errors="coerce").notna()]
+    d = d.astype({c: float for c in ["l", "b", "parallax", "parallax_error", "phot_g_mean_mag", "bp_rp"]})
+    pc = plx_corr(d); d = d[(pc / d.parallax_error > 10) & (pc > 0)]; pc = pc[d.index]
+    dist = 1 / pc
+    M = d.phot_g_mean_mag + 5 * np.log10(pc / 100)
+    write_layer("nb", galcen(d.l, d.b, dist), code_bprp(d.bp_rp), code_mag(M),
+                dict(weight=N_GAIA / 30_000_000, n_source=int(len(d))))
+
+# ---------- 2. young massive O/B stars (Teff > 15 000 K), parallax distances ----------
+if glob.glob(f"{W}/hot/part*.csv"):
+    d = load("hot"); d = d[pd.to_numeric(d.parallax, errors="coerce").notna()]
+    d = d.astype({c: float for c in ["l", "b", "parallax", "parallax_error", "phot_g_mean_mag", "teff"]})
+    pc = plx_corr(d); d = d[(pc / d.parallax_error > 10) & (pc > 0) & (d.teff > 15000)]; pc = pc[d.index]
+    M = d.phot_g_mean_mag + 5 * np.log10(pc / 100)
+    tcode = np.clip(np.round((np.log10(d.teff) - 4.176) / 0.524 * 255), 0, 255).astype(np.uint8)  # 15 000..50 000 K
+    write_layer("hot", galcen(d.l, d.b, 1 / pc), tcode, code_mag(M), dict(weight=1.0, n_source=int(len(d))))
+
+# ---------- 3/4. pulsating variables: period-Wesenheit distances ----------
+def lmc_sel(d, ra0=81.28, de0=-69.78, pm=(1.85, 0.30), r=8, tol=0.6):
+    rr_ = np.radians
+    s = np.degrees(np.arccos(np.clip(np.sin(rr_(d.dec)) * np.sin(rr_(de0)) + np.cos(rr_(d.dec)) * np.cos(rr_(de0)) * np.cos(rr_(d.ra - ra0)), -1, 1)))
+    return (s < r) & (np.hypot(d.pmra - pm[0], d.pmdec - pm[1]) < tol) & (d.parallax < 3 * d.parallax_error + 0.02)
+
+
+def pw_distances(d, classes):
+    """slope from LMC (geometric distance), zero point re-anchored on zero-point-corrected DR4 parallaxes of Galactic stars."""
+    d = d.copy()
+    d["W"] = d.int_average_g - LAM * (d.int_average_bp - d.int_average_rp)
+    d["P"] = d.pf.fillna(d.p1_o)
+    d = d[d.W.notna() & (d.P > 0) & d.cls.isin(classes)].copy()
+    lmc = lmc_sel(d)
+    mcs_ = lmc | lmc_sel(d, 13.19, -72.83, (0.72, -1.23), 4, 0.5)   # LMC or SMC member
+    fit = {}
+    for c, g in d.groupby("cls"):
+        gl = g[lmc[g.index]]
+        x = np.log10(gl.P.values); y = gl.W.values - MU_LMC; m = np.ones(len(x), bool)
+        for _ in range(6):
+            a, b = np.polyfit(x[m], y[m], 1); r = y - (a * x + b); s = 1.4826 * np.median(np.abs(r[m])); m = np.abs(r) < 3 * s
+        dist = 10 ** ((g.W - (a * np.log10(g.P) + b)) / 5 + 1) / 1000
+        pc = g.parallax + 0.05
+        near = (pc / g.parallax_error > 10) & (g.ruwe < 1.4) & ~mcs_[g.index]
+        qv = (dist * pc)[near]
+        dzp = 5 * np.log10(np.median(qv)) if near.sum() >= 30 else 0.0
+        fit[c] = dict(slope=round(float(a), 3), zp_lmc=round(float(b), 3), dzp_mw=round(float(dzp), 3), sigma=round(float(s), 3),
+                      n_lmc=int(m.sum()), n_mw=int(near.sum()))
+        d.loc[g.index, "dist"] = dist * 10 ** (-dzp / 5)
+        # LMC / SMC members keep the pure LMC calibration (metal-poor regime like the calibrators)
+        d.loc[g.index[mcs_[g.index].values], "dist"] = dist[mcs_[g.index].values]
+    return d, fit
+
+
+rr = load("rr"); cep = load("cep")
+rr["cls"] = rr.best_classification.replace({"aRRd59": "RRd", "aRRd68": "RRd"})
+cep["cls"] = cep.type_best_classification + "_" + cep.mode_best_classification.str[:2]
+rrd, fit_rr = pw_distances(rr, ["RRab", "RRc", "RRd"])
+cpd, fit_cp = pw_distances(cep, ["DCEP_FU", "DCEP_FI", "DCEP_MU", "T2CEP_NO", "ACEP_FU", "ACEP_FI"])
+old = pd.concat([rrd, cpd[cpd.cls.str.startswith(("T2CEP", "ACEP"))]])
+old = old[(old.dist > 0.05) & (old.dist < 150)]
+dc = cpd[cpd.cls.str.startswith("DCEP") & (cpd.dist > 0.05) & (cpd.dist < 100)]
+cls_code = {"RRab": 0, "RRc": 1, "RRd": 2, "T2CEP_NO": 3, "ACEP_FU": 4, "ACEP_FI": 4}
+write_layer("rr", galcen(old.l, old.b, old.dist), old.cls.map(cls_code).astype(np.uint8).values,
+            code_mag(old.W - 5 * np.log10(old.dist * 100)), dict(weight=1.0, fits={**fit_rr, **{k: v for k, v in fit_cp.items() if not k.startswith("DCEP")}}))
+write_layer("cep", galcen(dc.l, dc.b, dc.dist), np.zeros(len(dc), np.uint8),
+            code_mag(dc.W - 5 * np.log10(dc.dist * 100)), dict(weight=1.0, fits={k: v for k, v in fit_cp.items() if k.startswith("DCEP")}))
+
+# ---------- 5. Magellanic Clouds: DR4 membership, geometric distances ----------
+m = pd.read_csv(f"{W}/mc_s.csv")
+L = m[m.probability_lmc > 0.9].copy(); S = m[m.probability_smc > 0.9].copy()
+# LMC as an inclined disc (van der Marel & Cioni 2001: i = 34.7 deg, line-of-nodes PA = 122.5 deg)
+ra0, de0, inc, th = np.radians(81.28), np.radians(-69.78), np.radians(34.7), np.radians(122.5)
+ra, de = np.radians(L.ra.values), np.radians(L.dec.values)
+cosr = np.cos(de) * np.cos(de0) * np.cos(ra - ra0) + np.sin(de) * np.sin(de0)
+rho = np.arccos(np.clip(cosr, -1, 1))
+phi = np.arctan2(np.cos(de) * np.sin(ra - ra0), np.sin(de) * np.cos(de0) - np.cos(de) * np.sin(de0) * np.cos(ra - ra0))
+L["dist"] = D_LMC * np.cos(inc) / (np.cos(inc) * np.cos(rho) - np.sin(inc) * np.sin(rho) * np.sin(phi - th))
+S["dist"] = D_SMC
+mc = pd.concat([L, S])
+mcs = SkyCoord(ra=mc.ra.values * u.deg, dec=mc.dec.values * u.deg).galactic
+M = mc.phot_g_mean_mag - 5 * np.log10(mc.dist * 100)
+write_layer("mc", galcen(mcs.l.deg, mcs.b.deg, mc.dist), code_bprp(mc.bp_rp), code_mag(M),
+            dict(weight=N_GAIA / 40_000_000, n_lmc=int(len(L)), n_smc=int(len(S))))
+
+# ---------- 6. globular clusters: DR4 proper-motion members placed at the catalogue distance ----------
+cat = pd.read_csv(f"{W}/ext/gc_orbits.txt", sep=r"\s+", comment="#", header=None, usecols=range(13))
+cat.columns = ["name", "ra", "dec", "l", "b", "R", "dR", "RGC", "RV", "eRV", "pmra", "dpm", "pmdec"]
+parts = []
+for _, g in cat.iterrows():
+    f = f"{W}/gc/{g['name']}.csv"
+    if os.path.exists(f):
+        x = pd.read_csv(f)
+        if len(x): x["R"] = g.R; parts.append(x)
+if parts:
+    gc = pd.concat(parts, ignore_index=True)
+    M = gc.phot_g_mean_mag - 5 * np.log10(gc.R * 100)
+    write_layer("gc", galcen(gc.l, gc.b, gc.R), code_bprp(gc.bp_rp), code_mag(M), dict(weight=1.0, n_clusters=len(parts)))
+gxyz = galcen(cat.l, cat.b, cat.R)
+summary["gc_catalogue"] = [[n, *map(lambda v: round(float(v), 3), p)] for n, p in zip(cat.name, gxyz)]
+summary["sun"] = galcen([0], [0], [1e-6])[0].round(4).tolist()
+# label anchors (galactic l, b in deg, distance in kpc)
+_pl = {"lmc": SkyCoord(ra=81.28 * u.deg, dec=-69.78 * u.deg).galactic, "smc": SkyCoord(ra=13.19 * u.deg, dec=-72.83 * u.deg).galactic}
+places = {"lmc": (_pl["lmc"].l.deg, _pl["lmc"].b.deg, D_LMC), "smc": (_pl["smc"].l.deg, _pl["smc"].b.deg, D_SMC),
+          "orion": (206.0, -17.0, 0.40), "carina": (287.6, -0.6, 2.35), "cygnus": (80.2, 0.8, 1.70), "scocen": (330.0, 15.0, 0.13)}
+summary["places"] = {k: galcen([v[0]], [v[1]], [v[2]])[0].round(3).tolist() for k, v in places.items()}
+
+json.dump(summary, open(f"{OUT}/manifest.json", "w"), ensure_ascii=False, separators=(",", ":"))
+print(json.dumps({k: v.get("fits") for k, v in summary.items() if isinstance(v, dict) and "fits" in v}, indent=1))

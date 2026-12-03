@@ -7,7 +7,7 @@
   'use strict';
   // bump VER (here and in index.html) whenever app.js, style.css or data/ change: GitHub Pages lets browsers cache
   // files for 10 minutes, and an old app.js or old data chunks mixed with new files break the page
-  var VER = '20261203b';
+  var VER = '20261203c';
   var DATA = 'data/';
   var $ = function (id) { return document.getElementById(id); };
   var isMobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760;
@@ -93,7 +93,7 @@
   // i.e. received flux falls off as 1/d^2 and a resolved cloud keeps its surface brightness.
   var VS = [
     'attribute vec2 cm;',
-    'uniform vec3 uLo; uniform vec3 uSpan; uniform float uSize; uniform float uK; uniform float uLum; uniform float uPx; uniform float uMinPx; uniform float uMaxPx;',
+    'uniform vec3 uLo; uniform vec3 uSpan; uniform float uSize; uniform float uK; uniform float uLum; uniform float uPx; uniform float uMinPx; uniform float uMaxPx; uniform float uCap;',
     'uniform float uColMode; uniform vec3 uColor; uniform sampler2D uRamp;',
     'varying vec3 vCol; varying float vA;',
     'void main(){',
@@ -106,7 +106,7 @@
     '  float px = clamp(px0, uMinPx, uMaxPx);',
     '  float a = uK * L * (px0 * px0) / (px * px) * (1e-4 / (uSize * uSize));',
     '  gl_PointSize = px;',
-    '  vA = min(a, 2000.0);',
+    '  vA = min(a, uCap);',
     '  vCol = uColMode > 0.5 ? uColor : texture2D(uRamp, vec2(cm.x, 0.5)).rgb;',
     '  if (mv.z > -0.002) vA = 0.0;',
     '}'].join('\n');
@@ -114,7 +114,7 @@
     'varying vec3 vCol; varying float vA;',
     'void main(){',
     '  vec2 d = gl_PointCoord - 0.5; float r2 = dot(d, d) * 4.0;',
-    '  if (r2 > 1.0 || vA < 1e-4) discard;',
+    '  if (r2 > 1.0 || vA < 1e-6) discard;',
     '  float g = exp(-r2 * 3.2);',
     '  gl_FragColor = vec4(vCol * vA * g, 1.0);',
     '}'].join('\n');
@@ -125,7 +125,7 @@
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
       uniforms: {
         uLo: { value: new THREE.Vector3() }, uSpan: { value: new THREE.Vector3() }, uSize: { value: L.size }, uK: { value: 0 }, uLum: { value: 1 },
-        uPx: { value: 1 }, uMinPx: { value: 1.5 }, uMaxPx: { value: 6 }, uColMode: { value: 0 }, uColor: { value: new THREE.Color(L.color) },
+        uPx: { value: 1 }, uMinPx: { value: 1.5 }, uMaxPx: { value: 6 }, uCap: { value: HDR ? 2000 : 1 }, uColMode: { value: 0 }, uColor: { value: new THREE.Color(L.color) },
         uRamp: { value: RAMP_BPRP }
       }
     });
@@ -201,7 +201,7 @@
     var vw = $('views');
     Object.keys(V).forEach(function (k) {
       var b = document.createElement('button'); b.textContent = V[k].name; b.dataset.v = k;
-      b.onclick = function () { endTour(); goView(k); setCaptionForView(k); }; vw.appendChild(b);
+      b.onclick = function () { endTour(); goView(k); setCaptionForView(k); history.replaceState(null, '', '#' + k); }; vw.appendChild(b);
     });
     // fits table
     var rows = [];
@@ -216,6 +216,7 @@
     var t = TOUR.filter(function (s) { return s.v === k; })[0];
     $('capKicker').textContent = '视角'; $('capTitle').textContent = V[k].name;
     $('capText').textContent = t ? t.x : '';
+    if (t) { st.boost = t.b || 1; syncUI(); applyGains(); }   // presets carry the tracer boost their caption describes
     markView(k);
   }
   function markView(k) { Array.prototype.forEach.call($('views').children, function (b) { b.classList.toggle('on', b.dataset.v === k); }); }
@@ -234,6 +235,12 @@
     LAYERS.forEach(function (L) { L.on = true; L.cb.checked = true; L.group.visible = true; }); allocate();
   }
   $('tourStart').onclick = function () { showTour(0); };
+  addEventListener('keydown', function (e) {
+    if (tourIdx < 0 || e.target.closest('input,select,textarea,dialog')) return;
+    if (e.key === 'ArrowRight') showTour(tourIdx + 1);
+    else if (e.key === 'ArrowLeft') showTour(tourIdx - 1);
+    else if (e.key === 'Escape') $('tourExit').onclick();
+  });
   $('tourNext').onclick = function () { showTour(tourIdx + 1); };
   $('tourPrev').onclick = function () { showTour(tourIdx - 1); };
   $('tourExit').onclick = function () { endTour(); $('capKicker').textContent = '自由浏览'; $('capTitle').textContent = '拖动旋转，滚轮或双指缩放'; $('capText').textContent = '右侧面板可切换图层与视角；“数据与方法”说明每一层距离的来源。'; };
@@ -257,8 +264,8 @@
   segInit('segC', 'method', function (v) { return v === 'method'; });
   $('boost').oninput = function () { st.boost = Math.round(Math.pow(10, +this.value)); syncUI(); applyGains(); };
   function syncUI() {
-    document.querySelectorAll('#segW button').forEach(function (b) { b.classList.toggle('on', (b.dataset.v === 'lum') === st.lum); });
-    document.querySelectorAll('#segC button').forEach(function (b) { b.classList.toggle('on', (b.dataset.v === 'method') === st.method); });
+    document.querySelectorAll('#segW button').forEach(function (b) { var on = (b.dataset.v === 'lum') === st.lum; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+    document.querySelectorAll('#segC button').forEach(function (b) { var on = (b.dataset.v === 'method') === st.method; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
     $('boost').value = Math.log10(st.boost); $('boostVal').textContent = '×' + st.boost;
     LAYERS.forEach(function (L) { if (L.swEl) { L.swEl.style.background = st.method ? L.color : GRAD; L.swEl.style.color = st.method ? L.color : '#ffd7a8'; } });
     var nb = byId.nb, w = Math.round(perPoint(nb)), wd = Math.round(perPoint(byId.disk));
@@ -291,7 +298,7 @@
     var ex = Math.pow(2, +$('exposure').value);
     LAYERS.forEach(function (L) {
       var u = L.mat.uniforms;
-      u.uK.value = ex * K0 * perPoint(L) * (L.tracer ? st.boost : 1) * (st.lum ? 1 / LREF : 1);
+      u.uK.value = ex * K0 * perPoint(L) * (L.tracer ? st.boost : 1) * (st.lum ? 1 / LREF : 1) * (HDR ? 1 : 0.3);
       u.uLum.value = st.lum ? 1 : 0; u.uColMode.value = st.method ? 1 : 0;
     });
     dirty();

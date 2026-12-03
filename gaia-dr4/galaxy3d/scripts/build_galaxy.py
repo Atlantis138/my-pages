@@ -45,7 +45,11 @@ def galcen(l, b, dist_kpc):
 
 
 def code_bprp(x):  # BP-RP in [-0.6, 4.5] -> 0..255
-    return np.clip(np.round((np.nan_to_num(x, nan=1.0) + 0.6) / 5.1 * 255), 0, 255).astype(np.uint8)
+    # bluer than the hottest stars ((BP-RP)0 ~ -0.4) means corrupted BP/RP photometry (crowding, blends):
+    # treat as unknown and give it a neutral, roughly solar colour instead of the extreme blue end
+    x = np.asarray(x, dtype=float)
+    x = np.where(x < -0.5, np.nan, x)
+    return np.clip(np.round((np.nan_to_num(x, nan=0.8) + 0.6) / 5.1 * 255), 0, 255).astype(np.uint8)
 
 
 def code_mag(M):  # absolute mag in [-10, 16] -> 255..0 (brighter = larger)

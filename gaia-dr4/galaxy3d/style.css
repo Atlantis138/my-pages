@@ -96,6 +96,8 @@ input[type=range]{accent-color:var(--accent)}
 .seg button{border-radius:0;text-align:center}
 .seg button:first-child{border-radius:8px 0 0 8px}
 .seg button:last-child{border-radius:0 8px 8px 0;border-left:0}
+.seg.seg3{grid-template-columns:1fr 1fr 1fr}
+.seg.seg3 button:nth-child(2){border-left:0}
 .seg button.on{background:rgba(242,196,109,.12);border-color:var(--accent);color:#fff}
 .ctl{display:grid;grid-template-columns:64px 1fr;align-items:center;gap:8px;margin:7px 0;color:#c8d0db}
 .rng{display:flex;align-items:center;gap:6px;flex:0 0 170px}
@@ -161,3 +163,8 @@ body.fly.touch #joy{display:block}
   #where{display:none}
   #joy{left:16px;width:104px;height:104px}
 }
+.lb.star,.lb.neb,.lb.cl{margin-left:9px}               /* no marker: the text sits beside the star or nebula, never on it */
+.lb.star::before,.lb.neb::before,.lb.cl::before{display:none}
+.lb.star{color:#fff1d6;font-size:12px;opacity:.9}
+.lb.neb{color:#ffb7cc;font-size:11.5px;font-style:italic}
+.lb.cl{color:#cfe0ff;font-size:11.5px}

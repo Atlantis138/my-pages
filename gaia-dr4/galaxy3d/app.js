@@ -7,7 +7,7 @@
   'use strict';
   // bump VER (here and in index.html) whenever app.js, style.css or data/ change: GitHub Pages lets browsers cache
   // files for 10 minutes, and an old app.js or old data chunks mixed with new files break the page
-  var VER = '20261203g';
+  var VER = '20261203h';
   var DATA = 'data/';
   var $ = function (id) { return document.getElementById(id); };
   var isMobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760;
@@ -19,10 +19,12 @@
   var GRAD = 'linear-gradient(90deg,#a4beff,#eef0ff,#fff1dc,#ffc98a,#ff9a4a)';
   var METHOD = {
     parallax: { name: '视差', color: '#e6ebf5' }, gspphot: { name: 'GSP-Phot', color: '#5fd38f' },
-    pl: { name: '周光关系', color: '#ffc24a' }, cluster: { name: '星团距离', color: '#ff8fb8' }, geometry: { name: '几何模型', color: '#c8a2ff' }
+    pl: { name: '周光关系', color: '#ffc24a' }, hip: { name: '依巴谷视差', color: '#7fb8ff' }, cluster: { name: '星团距离', color: '#ff8fb8' }, geometry: { name: '几何模型', color: '#c8a2ff' }
   };
   // tracer: exponent of the significance gain (1 = full gain); hr: swatch colour of the layer's region on the HR legend
   var LAYERS = [
+    { id: 'br', name: '肉眼亮星', hr: '#fff6e8', size: 0.012, maxPx: 6, share: 1, star: true,
+      desc: '地球夜空中比 7 等亮的全部恒星（约两万颗，每点一颗）：Gaia DR4 视差，过亮或缺测的用依巴谷星表补齐。保留<b>观测到的</b>颜色与亮度（不扣除消光），从太阳看出去就是真实的星空；其余各层不再重复收录它们。' },
     { id: 'ob', name: 'O、B 型星', hr: '#8fb0ff', size: 0.02, maxPx: 6, share: 4,
       desc: '主序上端的炽热大质量星。温度 &gt; 15 000 K、视差信噪比 &gt; 10 的<b>全部收录</b>；它们只活几千万年，聚在星协里标出旋臂。' },
     { id: 'ms', name: 'A–K 型主序星', hr: '#fff1dc', size: 0.012, maxPx: 6, share: 1,
@@ -37,8 +39,8 @@
       desc: '年轻的脉动巨星，<b>周光关系测距</b>，精度约 3%。能看到几十千秒差距外的银盘与它的翘曲。' },
     { id: 'rr', name: 'RR 天琴变星等老年脉动星', hr: '#7fd4ff', tracer: 1, size: 0.06, maxPx: 5, minPx: 1.6, share: 3,
       desc: '一百多亿岁的老年星，<b>周光关系测距</b>，精度约 8%。描出核球、恒星晕、人马座矮星系与麦哲伦云。' },
-    { id: 'gc', name: '球状星团成员', hr: '#ff8fb8', tracer: 0.8, emph: 5, size: 0.012, maxPx: 5, minPx: 3, share: 2, tint: true,
-      desc: '149 个球状星团中按自行挑出的成员星，放在星团的已知距离上；消光按 Harris 星表改正。为了好找，统一画成加大、加亮 5 倍的粉色点。' },
+    { id: 'gc', name: '球状星团成员', hr: '#ff8fb8', tracer: 0.8, emph: 5, size: 0.012, maxPx: 5, minPx: 3, share: 2,
+      desc: '149 个球状星团中按自行挑出的成员星，放在星团的已知距离上；消光按 Harris 星表改正。为了好找，画成加大、加亮 5 倍的点（“肉眼”模式下按真实亮度）；“按测距方法”着色时为粉色。' },
     { id: 'mc', name: '大、小麦哲伦云成员', hr: '#c8a2ff', size: 0.05, maxPx: 4.5, share: 2,
       desc: 'DR4 成员星表中的 2% 均匀样本。50–62 kpc 外视差已不可用，按<b>倾斜圆盘模型</b>（大麦云）和平均距离（小麦云）放置。' }
   ];
@@ -73,13 +75,13 @@
         '  float q = 6.0, x = q * l;',
         '  float m = clamp(log(x + sqrt(x * x + 1.0)) / log(q * 3.0 + sqrt(q * q * 9.0 + 1.0)), 0.0, 1.0);',
         '  vec3 h = l > 1e-6 ? c / l : vec3(0.0);',
-        '  vec3 o = h * m + vec3(0.6) * max(m - 0.82, 0.0);',
+        '  vec3 o = h * m + vec3(0.5) * max(m - 0.86, 0.0);',
         '  o = pow(o, vec3(1.0 / 1.12)) + vec3(0.012, 0.016, 0.03);',
         '  gl_FragColor = vec4(o, 1.0);',
         '}'].join('\n')
     })));
   }
-  var camera = new THREE.PerspectiveCamera(50, 1, 0.003, 3000);
+  var camera = new THREE.PerspectiveCamera(50, 1, 0.0002, 3000);   // near plane 0.2 pc: alpha Centauri is 1.3 pc away
   camera.rotation.order = 'YXZ';   // yaw about the Galactic pole, then pitch: no roll in fly mode
   var controls = new THREE.OrbitControls(camera, canvas);
   controls.enableDamping = true; controls.dampingFactor = 0.08; controls.rotateSpeed = 0.6;
@@ -107,32 +109,58 @@
   var VS = [
     'attribute vec2 cm;',
     'uniform vec3 uLo; uniform vec3 uSpan; uniform float uSize; uniform float uK; uniform float uLum; uniform float uPx; uniform float uMinPx; uniform float uMaxPx; uniform float uCap;',
-    'uniform float uFlat; uniform float uKm;',
+    'uniform float uFlat; uniform float uKm; uniform float uEye; uniform float uWt; uniform float uMlim; uniform float uDiff; uniform float uSharp;',
     'uniform float uColMode; uniform vec3 uColor; uniform sampler2D uRamp;',
-    'varying vec3 vCol; varying float vA;',
+    'varying vec3 vCol; varying float vA; varying float vS; varying float vK;',
     'void main(){',
+    '  vS = 0.0;',
     '  vec3 p = uLo + (position * 0.5 + 0.5) * uSpan;',
     '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
     '  gl_Position = projectionMatrix * mv;',
     '  float M = 16.0 - cm.y * 26.0;',
-    '  float L = mix(1.0, pow(10.0, -0.4 * (M - 4.67)), uLum);',
-    '  float px0 = uSize * uPx / max(-mv.z, 1e-4);',
-    '  float px = clamp(px0, uMinPx * (1.0 + 0.5 * uFlat), uMaxPx);',   // slightly larger dots in the distribution map: reads as density
-    '  float a = uK * L * (px0 * px0) / (px * px) * (1e-4 / (uSize * uSize));',
+    '  float px, a;',
+    '  if (uEye > 0.5) {',
+    // naked eye: the apparent magnitude of the point's light seen from the camera, relative to the limiting magnitude uMlim.
+    // Every star is a point of fixed size whatever its distance (it is never resolved); brighter stars get a slightly larger image,
+    // and the logarithm-like tone curve (asinh, see the post-processing pass) compresses brightness the way the eye and a photograph do:
+    // a star at the limit is barely visible, a first-magnitude star bright, Sirius dazzling. Light of stars below the limit still adds up
+    // into the diffuse glow of the Milky Way. A point standing for many sampled stars (uWt > 1) is never one star: its light is spread
+    // over a soft disc.
+    '    float lf = uWt * pow(10.0, -0.4 * (M + 5.0 * log(max(length(mv.xyz), 1e-6) * 100.0) / 2.302585 - uMlim));',
+    '    float I;',
+    '    I = lf;',
+    '    if (uWt < 1.5) {',   // a star: sharp core, and a soft halo that grows with brightness
+    '      px = uMinPx * clamp(pow(max(I, 1.0), 0.25), 1.0, 7.0); vS = clamp((px / uMinPx - 1.0) / 2.0, 0.0, 1.0);',
+    '      a = uK * I * (uMinPx * uMinPx) / (px * px);',
+    '    } else {',           // a point standing for many fainter stars; the eye is far more sensitive to their summed glow than to one of them (uDiff)
+    // drawn as small sharp dots (a soft disc reads as fog): where they are dense they add up to the Milky Way's glow
+    '      I *= uDiff; px = uMinPx * clamp(sqrt(I / 0.25), 1.0, 2.2);',
+    '      a = uK * I * (uMinPx * uMinPx) / (px * px) * smoothstep(0.08, 0.4, length(mv.xyz));',   // the nearest cells would only add a uniform veil
+    '    }',
+    '  } else {',
+    '    float L = mix(1.0, pow(10.0, -0.4 * (M - 4.67)), uLum);',
+    '    float px0 = uSize * uPx / max(-mv.z, 1e-4);',
+    '    px = clamp(px0, uMinPx * (1.0 + 0.5 * uFlat), uMaxPx);',   // slightly larger dots in the distribution map: reads as density
+    '    a = uK * L * (px0 * px0) / (px * px) * (1e-4 / (uSize * uSize));',
+    '  }',
     // high significance blends (geometrically) towards a distribution map: every point of a part gets the same brightness uKm,
     // whatever its distance or luminosity, so sparse far structures read as clearly as near ones
     '  if (uFlat > 0.0) a = exp(mix(log(max(a, 1e-12)), log(uKm), uFlat));',
     '  gl_PointSize = px;',
+    // sharpness: the profile of a dot, from a soft Gaussian (uSharp 0) to a point-like core (1). Its core never gets narrower than
+    // about a pixel (no flicker), and the brightness is rescaled so that the dot keeps its total light.
+    '  vK = max(3.2, min(mix(3.2, 40.0, uSharp), px * px / 1.4));',
+    '  a *= mix(vK / 3.2, 1.0, uFlat) * (1.0 + 0.7 * vS);',   // not in the distribution map, where every dot has the same peak
     '  vA = min(a, uCap);',
     '  vCol = uColMode > 0.5 ? uColor : texture2D(uRamp, vec2(cm.x, 0.5)).rgb;',
-    '  if (mv.z > -0.002) vA = 0.0;',
+    '  if (mv.z > -1e-4) vA = 0.0;',
     '}'].join('\n');
   var FS = [
-    'varying vec3 vCol; varying float vA;',
+    'varying vec3 vCol; varying float vA; varying float vS; varying float vK;',
     'void main(){',
     '  vec2 d = gl_PointCoord - 0.5; float r2 = dot(d, d) * 4.0;',
     '  if (r2 > 1.0 || vA < 1e-6) discard;',
-    '  float g = exp(-r2 * 3.2);',
+    '  float g = exp(-r2 * vK) + 0.22 * vS * exp(-r2 * 3.0);',   // core, and a soft halo around the brightest stars
     '  gl_FragColor = vec4(vCol * vA * g, 1.0);',
     '}'].join('\n');
 
@@ -142,7 +170,7 @@
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
       uniforms: {
         uLo: { value: new THREE.Vector3().fromArray(P.lo) }, uSpan: { value: new THREE.Vector3(P.hi[0] - P.lo[0], P.hi[1] - P.lo[1], P.hi[2] - P.lo[2]) },
-        uSize: { value: P.size }, uK: { value: 0 }, uLum: { value: 1 }, uFlat: { value: 0 }, uKm: { value: 0 },
+        uSize: { value: P.size }, uK: { value: 0 }, uLum: { value: 1 }, uFlat: { value: 0 }, uKm: { value: 0 }, uEye: { value: 0 }, uWt: { value: 1 }, uMlim: { value: 6.5 }, uDiff: { value: 5 }, uSharp: { value: 0.8 },
         uPx: { value: 1 }, uMinPx: { value: 1.5 }, uMaxPx: { value: 6 }, uCap: { value: HDR ? 2000 : 1 }, uColMode: { value: 0 },
         uColor: { value: new THREE.Color((METHOD[P.method] || METHOD.parallax).color) }, uRamp: { value: RAMP_BPRP }
       }
@@ -225,12 +253,47 @@
     placeLabels();
   }
 
+  // ---------------- nebulae (true-colour mode only): soft pink sketches of a few well-known H II regions, not Gaia data ----------------
+  // size = rough diameter in kpc; the glow fades when the camera gets inside, so flying through one does not paint the screen pink
+  var nebGroup = new THREE.Group(), nebs = []; nebGroup.renderOrder = -1; scene.add(nebGroup);
+  function nebTexture(seed) {
+    var N = 128, cv = document.createElement('canvas'); cv.width = cv.height = N; var g = cv.getContext('2d');
+    var r = function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (var i = 0; i < 9; i++) {   // a few overlapping soft blobs: irregular, cloud-like
+      var x = N / 2 + (r() - 0.5) * N * 0.36, y = N / 2 + (r() - 0.5) * N * 0.36, R = N * (0.16 + r() * 0.2);
+      var gr = g.createRadialGradient(x, y, 0, x, y, R); gr.addColorStop(0, 'rgba(255,255,255,' + (0.25 + r() * 0.25).toFixed(2) + ')'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, N, N);
+    }
+    var t = new THREE.CanvasTexture(cv); return t;
+  }
+  function makeNebulae(list) {
+    (list || []).forEach(function (n, i) {
+      var m = new THREE.SpriteMaterial({ map: nebTexture(1000 + i * 7919), color: 0xff8fb4, transparent: true, opacity: 0, blending: THREE.AdditiveBlending,
+        depthTest: false, depthWrite: false, rotation: i * 1.7 });
+      var sp = new THREE.Sprite(m); sp.position.set(n[1], n[2], n[3]); sp.scale.setScalar(n[4] * 1.6); nebGroup.add(sp);
+      nebs.push({ s: sp, r: n[4] / 2, o: HDR ? 0.22 : 0.3 });
+      addLabel(n[0], [n[1], n[2], n[3]], 'neb', 0, 1e9, Math.max(0.03, n[4] * 2.5), { pr: 5.5, home: 0.6, obj: Math.max(0.15, n[4] * 8) });
+    });
+  }
+  function nebOn() { return !st.method && $('neb').checked; }
+  function nebFade() {   // fade each glow out as the camera gets inside it
+    nebGroup.visible = nebOn(); if (!nebGroup.visible) return;
+    nebs.forEach(function (n) { var d = camera.position.distanceTo(n.s.position), t = Math.min(1, Math.max(0, (d - n.r) / (2 * n.r))); n.s.material.opacity = n.o * t * t * (3 - 2 * t); });
+  }
+
   // ---------------- labels ----------------
+  // One scheduler for all labels (placeLabels): a label is a candidate when its rule allows it and it is in view; candidates are then
+  // taken by priority (pr, plus a bonus for those already shown, so labels do not flicker), skipping any that would overlap one
+  // already placed, up to a maximum number on screen. Rules: near / far bound the zoom distance (沙盘) or the distance to the label (漫游);
+  // labels of single stars, nebulae and clusters (home / obj) appear only near the Sun (within `home` kpc) or near the object (`obj` kpc).
   var labelsEl = $('labels'), labels = [];
   // go: viewing distance (kpc) when the label is clicked or tapped -> fly there
-  function addLabel(text, pos, cls, near, far, go) {
+  var PR = { sun: 10, big: 9, ring: 2, model: 3 };
+  function addLabel(text, pos, cls, near, far, go, o) {
+    o = o || {};
     var el = document.createElement('div'); el.className = 'lb ' + (cls || ''); el.textContent = text; labelsEl.appendChild(el);
-    var l = { el: el, p: new THREE.Vector3().fromArray(pos), near: near || 0, far: far || 1e9, vis: null, go: go || 0 };
+    var l = { el: el, p: new THREE.Vector3().fromArray(pos), near: near || 0, far: far || 1e9, vis: null, go: go || 0,
+      pr: o.pr || PR[cls] || 4, home: o.home || 0, obj: o.obj || 0, neb: cls === 'neb', kind: cls || '' };
     if (go) {
       el.classList.add('go'); el.title = '飞到' + text; el.setAttribute('role', 'button');
       el.addEventListener('click', function (e) { e.stopPropagation(); goTo(l.p, l.go); });
@@ -258,19 +321,19 @@
         var side = new THREE.Vector3().crossVectors(d, new THREE.Vector3(0, 1, 0)).normalize();
         return d.multiplyScalar(36).add(side.multiplyScalar(14)).toArray(); })() },
       // fly view: the camera sits on the Sun (t + c) looking towards the Galactic centre, in 漫游 mode
-      sky: { name: '从太阳看星空', fly: true, t: [sun[0] + 1, sun[1], sun[2]], c: [-1, 0, 0], s: 0.45, ex: -0.6 }
+      sky: { name: '从太阳看星空', fly: true, eye: true, t: [sun[0] + 1, sun[1], sun[2]], c: [-1, 0, 0], s: 0, ex: 0 }
     };
   }
   // s = significance of the step (0 = true proportions; see applyGains), L = layers shown (null = all)
   var TOUR = [
     { v: 'overview', k: '1 / 8 · 全景', t: '银河与它的邻居', L: null, x: '每个光点都是 Gaia DR4 中的一颗真实恒星，颜色是恒星本身的颜色。中央的亮斑是太阳周围几千秒差距内能逐颗测出距离的恒星，只是银河系的一角。更远处靠稀少的变星示踪：这一站把“显著度”调到 ×63，让它们勾出核球、恒星晕和右下方远处的大、小麦哲伦云。' },
-    { v: 'sun', k: '2 / 8 · 视差', t: '视差能看多远', L: POPS, x: 'Gaia 的核心本领是测视差：地球绕太阳公转时，近处恒星相对遥远背景来回摆动。DR4 能逐颗定位到约 4 千秒差距（更远处用 BP/RP 光谱推算的 GSP-Phot 距离）。星海中的暗带与空洞是星际尘埃挡住了视线。面板里的小赫罗图标出了五类恒星，点击即可单独开关。' },
+    { v: 'sun', k: '2 / 8 · 视差', t: '视差能看多远', L: POPS.concat(['br']), x: 'Gaia 的核心本领是测视差：地球绕太阳公转时，近处恒星相对遥远背景来回摆动。DR4 能逐颗定位到约 4 千秒差距（更远处用 BP/RP 光谱推算的 GSP-Phot 距离）。星海中的暗带与空洞是星际尘埃挡住了视线。面板里的小赫罗图标出了五类恒星，点击即可单独开关。' },
     { v: 'arms', k: '3 / 8 · 旋臂', t: '年轻大质量星标出旋臂', L: ['ob'], x: '从银河北极俯视太阳周围。蓝白色的亮星是表面温度超过一万五千度的 O、B 型星，比太阳亮数千到数十万倍，诞生不过几千万年，仍聚在一个个星协里，连成几段弧：太阳所在的猎户臂、靠银心一侧的人马臂（船底座方向）。指向太阳的放射状条纹来自距离误差。这一站只显示 O、B 型星：按光度看，太阳附近的光其实主要来自红巨星，旋臂反而不显眼。' },
     { v: 'edge', k: '4 / 8 · 翘曲', t: '银盘并不平', L: ['cep', 'ob'], x: '侧过来看，造父变星勾出的银盘在外侧向上、向下翘起，像一顶宽檐帽。这是 Gaia 时代被清楚测出的“银盘翘曲”。造父变星的周期告诉我们它的真实亮度，和看起来的亮度一比就得到距离，精度约 3%。它们极其稀少，这一站把显著度调到 ×126。' },
     { v: 'bulge', k: '5 / 8 · 核球', t: '银心周围的老年恒星', L: ['rr'], x: 'RR 天琴变星都超过一百亿岁，是黄白色的脉动星。它们在银心周围聚成一团核球，在银盘方向被尘埃挡住了一条带。银心本身（十字处）离太阳约 8.1 千秒差距。（显著度 ×63）' },
-    { v: 'halo', k: '6 / 8 · 晕', t: '恒星晕与人马座星流', L: ['rr', 'gc'], x: '把视野拉远，顺着银河系旋转的方向看过去。老年恒星组成包裹银河的“晕”，粉色小团是球状星团。右上方那道弧是人马座星流：人马座矮星系（银盘右下方那一团，M54 是它的核心）正被银河潮汐撕碎，星星沿轨道拖出一个绕银河的大环。这一站显著度开到最大，画面变成分布图：每颗变星一样亮，不分远近。远处几个小亮点是玉夫座、天龙座等矮星系。' },
+    { v: 'halo', k: '6 / 8 · 晕', t: '恒星晕与人马座星流', L: ['rr', 'gc'], x: '把视野拉远，顺着银河系旋转的方向看过去。老年恒星组成包裹银河的“晕”，加亮的小团是球状星团。右上方那道弧是人马座星流：人马座矮星系（银盘右下方那一团，M54 是它的核心）正被银河潮汐撕碎，星星沿轨道拖出一个绕银河的大环。这一站显著度开到最大，画面变成分布图：每颗变星一样亮，不分远近。远处几个小亮点是玉夫座、天龙座等矮星系。' },
     { v: 'mc', k: '7 / 8 · 麦哲伦云', t: '大、小麦哲伦云', L: ['mc', 'rr', 'cep'], x: '五万秒差距外，单颗恒星的视差已与零无法区分；DR4 靠自行把上千万颗成员星挑出来，按倾斜圆盘（大麦云）与平均距离（小麦云）放置。混在其中的变星由周光关系各自定距（显著度 ×63）：它们勾出大麦云的倾斜和小麦云沿视线方向的纵深。' },
-    { v: 'sky', k: '8 / 8 · 回到太阳', t: '从太阳看出去：全天的星空', L: null, spin: true, x: '回到出发点。现在你就站在太阳的位置，页面切换到了“漫游”模式，视线缓缓扫过整个天空。Gaia 一边自转一边进动，约半年扫遍全天；DR4 汇集了 66 个月的观测，天上每个方向都有它测过的星。横贯视野的光带是从内部看到的银盘，也就是我们头顶的银河：朝银心（人马座）方向最亮，其间的暗带是尘埃。转到银盘下方能看到大、小麦哲伦云。导览到此结束：拖动环顾，W 或摇杆向前飞，按 F 或右上角按钮回到沙盘。' }
+    { v: 'sky', k: '8 / 8 · 回到太阳', t: '从太阳看出去：全天的星空', L: null, spin: true, x: '回到出发点。现在你就站在太阳的位置，页面切换到了“漫游”模式与“肉眼”亮度：比 6.5 等亮的恒星（Gaia DR4 与依巴谷星表的全部亮星）画成星点，更暗的星汇成弥漫的光，大致就是晴朗无光害的夜空。Gaia 一边自转一边进动，约半年扫遍全天；DR4 汇集了 66 个月的观测，天上每个方向都有它测过的星。横贯视野的光带是从内部看到的银盘，也就是我们头顶的银河：朝银心（人马座）方向最亮，其间的暗带是尘埃；淡粉色的是几片著名星云的示意。转到银盘下方能看到大、小麦哲伦云。导览到此结束：拖动环顾，W 或摇杆向前飞，按 F 或右上角按钮回到沙盘。' }
   ];
 
   // ---------------- UI ----------------
@@ -610,41 +673,55 @@
   $('model').onchange = overlays;
   $('rings').onchange = overlays;
   $('sys').onchange = function () { st.sys = this.checked; allocate(); };
+  $('neb').onchange = function () { dirty(); };
   $('lbls').onchange = function () { labelsEl.style.display = this.checked ? '' : 'none'; dirty(); };
   $('spin').onchange = function () { controls.autoRotate = this.checked; controls.autoRotateSpeed = 0.35; dirty(); };
-  $('exposure').oninput = function () { applyGains(); };
-  // display state: weighting (light / star counts), significance (0 = true proportions), colouring (intrinsic colour / distance method)
-  var st = { lum: true, sig: 0, method: false, sys: true };
+  $('exposure').oninput = function () { syncUI(); applyGains(); };
+  $('sharp').oninput = function () { syncUI(); applyGains(); };
+  // display state: brightness (eye: as seen from the camera; lum: light; count: star counts), significance (0 = true proportions),
+  // colouring (intrinsic colour / distance method)
+  var st = { lum: true, eye: false, sig: 0, method: false, sys: true };
   function segInit(id, key, map) {
     var bs = document.querySelectorAll('#' + id + ' button');
     Array.prototype.forEach.call(bs, function (b) {
       b.onclick = function () { st[key] = map(b.dataset.v); syncUI(); applyGains(); };
     });
   }
-  segInit('segW', 'lum', function (v) { return v === 'lum'; });
+  Array.prototype.forEach.call(document.querySelectorAll('#segW button'), function (b) {
+    b.onclick = function () { st.eye = b.dataset.v === 'eye'; st.lum = b.dataset.v !== 'count'; syncUI(); applyGains(); };
+  });
   segInit('segC', 'method', function (v) { return v === 'method'; });
   $('sig').oninput = function () { st.sig = +this.value; syncUI(); applyGains(); };
   // significance t in [0, 1]: tracer gain 1000^t (globular clusters: its square root), ordinary stars dimmed by 10^-t,
   // and from t ~ 0.35 on the 1/d^2 dimming is progressively undone (t = 1: a distribution map)
-  function sigGain(L) { var t = st.sig; return (L.emph || 1) * (L.tracer ? Math.pow(1000, t * L.tracer) : Math.pow(10, -t)); }
+  function sigGain(L) { var t = st.sig; return (st.eye ? 1 : L.emph || 1) * (L.tracer ? Math.pow(1000, t * L.tracer) : Math.pow(10, -t)); }
+  // naked-eye mode: the brightness slider sets the limiting magnitude (0 = 6.5, the naked eye under a dark sky)
+  function mlim() { return 6.5 + 2.5 * +$('exposure').value; }
   function sigFlat() { var t = Math.min(1, Math.max(0, (st.sig - 0.35) / 0.65)); return t * t * (3 - 2 * t); }
   function syncUI() {
-    document.querySelectorAll('#segW button').forEach(function (b) { var on = (b.dataset.v === 'lum') === st.lum; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+    var wm = st.eye ? 'eye' : st.lum ? 'lum' : 'count';
+    document.querySelectorAll('#segW button').forEach(function (b) { var on = b.dataset.v === wm; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+    var ev = +$('exposure').value;
+    $('expVal').textContent = st.eye ? '极限 ' + mlim().toFixed(1) + ' 等' : '×' + Math.pow(2, ev).toFixed(ev < -1 ? 2 : 1);
+    $('expVal').title = st.eye ? '能看到的最暗恒星的星等；6.5 等约为晴朗无光害夜空里肉眼的极限' : '曝光倍数';
     document.querySelectorAll('#segC button').forEach(function (b) { var on = (b.dataset.v === 'method') === st.method; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
     var G = Math.round(Math.pow(1000, st.sig));
+    var sh = +$('sharp').value; $('sharpVal').textContent = sh < 0.2 ? '柔和' : sh < 0.5 ? '适中' : sh < 0.85 ? '锐利' : '极锐';
     $('sig').value = st.sig; $('sigVal').textContent = '×' + G;
     LAYERS.forEach(function (L) {
       if (!L.swEl) return;
       var cs = (L.methods || []).map(function (m) { return METHOD[m].color; });
-      L.swEl.style.background = st.method ? (cs.length > 1 ? 'linear-gradient(90deg,' + cs.join(',') + ')' : cs[0]) : L.tint ? L.hr : GRAD;
-      L.swEl.style.color = st.method ? cs[0] : L.tint ? L.hr : '#ffd7a8';
+      L.swEl.style.background = st.method ? (cs.length > 1 ? 'linear-gradient(90deg,' + cs.join(',') + ')' : cs[0]) : GRAD;
+      L.swEl.style.color = st.method ? cs[0] : '#ffd7a8';
     });
     var used = {}; PARTS.forEach(function (P) { used[P.method] = 1; });
-    $('modeHint').innerHTML = (st.lum
-      ? '每个点的亮度 = 它代表的星数 × 光度，相当于用眼睛（相机）看：光主要来自少数明亮的大质量星与巨星。'
+    $('modeHint').innerHTML = (st.eye
+      ? '肉眼：从当前位置看去的视亮度。恒星永远是点，不随距离变大；亮度按近似对数的曲线压缩，像眼睛和照片一样：极限星等的星刚好可见，一等星明亮，天狼星耀眼。更暗的星看不出单颗，它们的光累加成弥漫的银河。一个点代表多颗抽样星时，光摊成柔和的光斑。“亮度”滑块在这里调的是极限星等。'
+      : st.lum
+      ? '光度：每个点的亮度 = 它代表的星数 × 光度，按距离平方变暗，像长时间曝光的照片：光主要来自少数明亮的大质量星与巨星。'
       : '每个点的亮度只取决于它代表的星数，相当于恒星普查：数量最多的是暗弱的主序星与 M 矮星。') +
-      ' 近处的视差样本一点约代表 67 颗星，更远的 GSP-Phot 样本约 333 颗，热 O、B 星、白矮星与变星一点即一颗。' +
-      (st.sig > 0 ? ' 显著度 ×' + G + '：变星放大 ' + G + ' 倍、球状星团 ' + Math.round(5 * Math.pow(G, 0.8)) + ' 倍，普通恒星调暗到 ' + Math.round(100 * Math.pow(10, -st.sig)) + '%' +
+      ' 近处的视差样本一点约代表 67 颗星，更远的 GSP-Phot 样本约 333 颗；肉眼亮星、热 O、B 星、白矮星与变星一点即一颗。' +
+      (st.sig > 0 ? ' 显著度 ×' + G + '：变星放大 ' + G + ' 倍、球状星团 ' + Math.round((st.eye ? 1 : 5) * Math.pow(G, 0.8)) + ' 倍，普通恒星调暗到 ' + Math.round(100 * Math.pow(10, -st.sig)) + '%' +
         (sigFlat() > 0.01 ? '，并' + (sigFlat() > 0.99 ? '完全' : '逐渐') + '变成分布图：每颗变星一样亮，不分远近与光度。' : '。') : ' 显著度 ×1：真实比例（只有球状星团为便于辨认加亮了 5 倍）。') +
       '';
     $('mleg').innerHTML = st.method ? Object.keys(METHOD).filter(function (m) { return used[m]; }).map(function (m) { return '<i style="color:' + METHOD[m].color + '">● ' + METHOD[m].name + '</i>'; }).join('') : '';
@@ -660,9 +737,9 @@
     // rarer layers keep a larger share (L.share) of the rest; within a layer every part gets the same fraction
     var B = +budgetSel.value;
     PARTS.forEach(function (P) { P.target = 0; });
-    var cep = byId.cep, nc = 0;
-    if (cep.on) cep.parts.forEach(function (P) { P.target = P.count; nc += P.count; });
-    var rest = Math.max(0, B - nc), ps = PARTS.filter(function (P) { return P.L.on && P.L !== cep && active(P); });
+    var full = [byId.cep, byId.br], nc = 0;   // small layers that are always drawn complete
+    full.forEach(function (L) { if (L.on) L.parts.forEach(function (P) { P.target = P.count; nc += P.count; }); });
+    var rest = Math.max(0, B - nc), ps = PARTS.filter(function (P) { return P.L.on && full.indexOf(P.L) < 0 && active(P); });
     var want = function (P, f) { return Math.min(P.count, Math.round(P.count * f * (P.L.share || 1))); };
     var sum = function (f) { return ps.reduce(function (s, P) { return s + want(P, f); }, 0); };
     var lo = 0, hi = 1;
@@ -670,14 +747,16 @@
     ps.forEach(function (P) { P.target = want(P, lo); });
     if (MAN) { pump(); updateDraw(); }
   }
-  var K0 = 9e-4, LREF = 1;
+  var K0 = 9e-4, KE = 0.05, LREF = 1;   // KE: brightness of a star at the limiting magnitude in naked-eye mode
   function applyGains() {
     var ex = Math.pow(2, +$('exposure').value), fl = sigFlat();
     PARTS.forEach(function (P) {
       var u = P.mat.uniforms;
-      u.uK.value = ex * K0 * perPoint(P) * sigGain(P.L) * (st.lum ? 1 / LREF : 1) * (HDR ? 1 : 0.3);
-      u.uKm.value = ex * mapB(P) * (HDR ? 1 : 0.3);
-      u.uLum.value = st.lum ? 1 : 0; u.uColMode.value = st.method || P.L.tint ? 1 : 0; u.uFlat.value = fl;
+      u.uK.value = st.eye ? KE * sigGain(P.L) * (HDR ? 1 : 0.5) : ex * K0 * perPoint(P) * sigGain(P.L) * (st.lum ? 1 / LREF : 1) * (HDR ? 1 : 0.3);
+      u.uKm.value = (st.eye ? 1 : ex) * mapB(P) * (HDR ? 1 : 0.3);
+      u.uEye.value = st.eye ? 1 : 0; u.uWt.value = perPoint(P); u.uMlim.value = mlim();
+      u.uSharp.value = +$('sharp').value;
+      u.uLum.value = st.lum ? 1 : 0; u.uColMode.value = st.method ? 1 : 0; u.uFlat.value = fl;
     });
     dirty();
   }
@@ -755,7 +834,7 @@
   // ---------------- camera animation ----------------
   var tween = null;
   // every view carries the significance and exposure that suit it (see the captions)
-  function look(v) { st.sig = v.s || 0; $('exposure').value = v.ex || 0; syncUI(); applyGains(); }
+  function look(v) { st.sig = v.s || 0; $('exposure').value = v.ex || 0; st.eye = !!v.eye; if (v.eye) st.lum = true; setPx(); syncUI(); applyGains(); }
   function goView(k) {
     var v = V[k]; if (!v) return;
     look(v); setMode(v.fly ? 'fly' : 'orbit', true); lookTween = null; nav.vel.set(0, 0, 0);
@@ -793,19 +872,39 @@
     var px = innerHeight * DPR / (2 * Math.tan(camera.fov * Math.PI / 360));
     // when flying (wide field), nearby stars become smaller, sharper dots: a starry sky rather than a blizzard of discs
     var f = Math.min(1, Math.max(0, (camera.fov - FOV.orbit) / (FOV.fly - FOV.orbit))), mx = 1 - 0.55 * f;
-    PARTS.forEach(function (P) { var u = P.mat.uniforms; u.uPx.value = px; u.uMinPx.value = (P.L.minPx || 1.35) * DPR; u.uMaxPx.value = Math.max(u.uMinPx.value, P.L.maxPx * DPR * mx); });
+    PARTS.forEach(function (P) { var u = P.mat.uniforms; u.uPx.value = px; u.uMinPx.value = (st.eye ? 1.5 : P.L.minPx || 1.35) * DPR; u.uMaxPx.value = Math.max(u.uMinPx.value, P.L.maxPx * DPR * mx); });
     dirty();
   }
   addEventListener('resize', resize);
+  var LMAX = isMobile ? 9 : 14, KCAP = { star: isMobile ? 5 : 7, neb: isMobile ? 3 : 4 };   // at most this many on screen (in all, per kind)
+  function hideLabel(l) { if (l.vis !== false) { l.el.style.opacity = 0; l.el.style.pointerEvents = 'none'; l.vis = false; } }
   function placeLabels() {
     if (labelsEl.style.display === 'none') return;
-    var w = innerWidth, h = innerHeight, fly = nav.mode === 'fly', dist = camera.position.distanceTo(controls.target);
+    var w = innerWidth, h = innerHeight, fly = nav.mode === 'fly', cp = camera.position, dist = cp.distanceTo(controls.target);
+    var dSun = LANDMARKS[0] ? cp.distanceTo(LANDMARKS[0]) : 1e9, cand = [], neb = nebOn();
     for (var i = 0; i < labels.length; i++) {
-      // 沙盘: near / far bound the zoom distance; 漫游: only far, measured to the label itself
-      var l = labels[i], dl = fly ? camera.position.distanceTo(l.p) : dist; tmp.copy(l.p).project(camera);
-      var on = tmp.z < 1 && tmp.z > -1 && Math.abs(tmp.x) < 1.05 && Math.abs(tmp.y) < 1.05 && (fly ? dl > 0.02 : dl >= l.near) && dl <= l.far;
-      if (on) { l.el.style.transform = 'translate(' + ((tmp.x + 1) / 2 * w).toFixed(1) + 'px,' + ((1 - tmp.y) / 2 * h).toFixed(1) + 'px) translateY(-50%)'; }
-      if (on !== l.vis) { l.el.style.opacity = on ? 1 : 0; l.el.style.pointerEvents = on && l.go ? 'auto' : 'none'; l.vis = on; }
+      var l = labels[i];
+      if (l.el.style.display === 'none' || (l.neb && !neb)) { hideLabel(l); continue; }
+      var dl = cp.distanceTo(l.p), ok;
+      if (l.home || l.obj) ok = dSun < l.home || dl < l.obj;                     // stars, nebulae, clusters: only nearby
+      else ok = fly ? dl > 0.02 && dl <= l.far : dist >= l.near && dist <= l.far;
+      if (ok && dl > 1e-4) { tmp.copy(l.p).project(camera); ok = tmp.z < 1 && tmp.z > -1 && Math.abs(tmp.x) < 1.02 && Math.abs(tmp.y) < 1.02; } else ok = false;
+      if (!ok) { hideLabel(l); continue; }
+      l.sx = (tmp.x + 1) / 2 * w; l.sy = (1 - tmp.y) / 2 * h; l.sc = l.pr + (l.vis ? 1.5 : 0);
+      cand.push(l);
+    }
+    cand.sort(function (a, b) { return b.sc - a.sc; });
+    var boxes = [], per = {};
+    for (var k = 0; k < cand.length; k++) {
+      var c = cand[k];
+      if (KCAP[c.kind] && (per[c.kind] || 0) >= KCAP[c.kind]) { hideLabel(c); continue; }
+      if (!c.wpx) c.wpx = c.el.offsetWidth || 70;
+      var x0 = c.sx - 6, x1 = c.sx + c.wpx + 6, y0 = c.sy - 11, y1 = c.sy + 11, hit = boxes.length >= LMAX;
+      for (var j = 0; !hit && j < boxes.length; j++) { var q = boxes[j]; hit = x0 < q[2] && x1 > q[0] && y0 < q[3] && y1 > q[1]; }
+      if (hit) { hideLabel(c); continue; }
+      boxes.push([x0, y0, x1, y1]); per[c.kind] = (per[c.kind] || 0) + 1;
+      c.el.style.transform = 'translate(' + c.sx.toFixed(1) + 'px,' + c.sy.toFixed(1) + 'px) translateY(-50%)';
+      if (!c.vis) { c.el.style.opacity = 1; c.el.style.pointerEvents = c.go ? 'auto' : 'none'; c.vis = true; }
     }
   }
   var lastT = 0;
@@ -817,6 +916,7 @@
     else { moving = keyMove(dt) || moving; ch = controls.update() || controls.autoRotate; }
     var f = FOV[nav.mode];   // the field of view eases between the modes (wider when flying)
     if (Math.abs(camera.fov - f) > 0.02) { camera.fov += (f - camera.fov) * (1 - Math.exp(-dt * 5)); camera.updateProjectionMatrix(); setPx(); moving = true; }
+    if (nebs.length) nebFade();
     var eo = nav.mode === 'fly' && Math.abs(camera.position.y) < 0.6;
     if (eo !== edgeOn) { edgeOn = eo; overlays(); }
     if (!(needs || moving || ch)) return;
@@ -853,10 +953,13 @@
     (M.dwarfs || []).forEach(function (d) { if (DW[d[0]] && d[4] >= 50) addLabel(DW[d[0]], [d[1], d[2], d[3]], '', 30, 1000, 6); });
     addLabel('小麦哲伦云', M.places.smc, 'big', 8, 1000, 14);
     addLabel('猎户座星协', M.places.orion, '', 0, 9, 0.6);
-    addLabel('船底座星云', M.places.carina, '', 0, 14, 0.8);
+    addLabel('船底座 OB 星协', M.places.carina, '', 0, 14, 0.8);
     addLabel('天鹅座 OB 星协', M.places.cygnus, '', 0, 14, 0.8);
     addLabel('天蝎–半人马星协', M.places.scocen, '', 0, 4, 0.3);
-    addLabel('昴星团', [-8.243, -0.033, -0.029], '', 0, 4, 0.12);   // M45: 136 pc, l = 166.6 deg, b = -23.5 deg
+    if (M.places.pleiades) addLabel('昴星团', M.places.pleiades, 'cl', 0, 1e9, 0.02, { pr: 6.5, home: 0.6, obj: 0.12 });
+    // the brightest stars of the night sky: named only when seen from near the Sun (or close to the star itself)
+    (M.stars || []).forEach(function (a) { addLabel(a[0], [a[1], a[2], a[3]], 'star', 0, 1e9, 0.004, { pr: 8.2 - 0.5 * a[4], home: 0.08, obj: 0.03 }); });
+    makeNebulae(M.nebulae);
     (M.gc_catalogue || []).forEach(function (g) { if (GC_NAMES[g[0]]) addLabel(GC_NAMES[g[0]], [g[1], g[2], g[3]], '', 3, 75, 0.25); });
     [8.122, 16, 30].forEach(function (R) { addLabel(R === 8.122 ? '太阳轨道 8.1 kpc' : R + ' kpc', [-R * Math.cos(0.5), 0, R * Math.sin(0.5)], 'ring', 5, 500); });
     setMode('orbit', true); resize(); allocate();

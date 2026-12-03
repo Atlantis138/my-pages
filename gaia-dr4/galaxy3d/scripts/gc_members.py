@@ -1,4 +1,5 @@
-"""Query Gaia DR4 members of each globular cluster (Baumgardt & Vasiliev catalogue) by cone + proper motion."""
+"""Query Gaia DR4 members of each globular cluster (Baumgardt & Vasiliev catalogue) by cone + proper motion.
+usage: gc_members.py gc_orbits.txt outdir   (at most 3000 random members per cluster; see gc_counts.py for full counts)"""
 import sys, os, time, io, requests, numpy as np, pandas as pd
 cat=pd.read_csv(sys.argv[1],sep=r'\s+',comment='#',header=None,usecols=range(13))
 cat.columns=['name','ra','dec','l','b','R','dR','RGC','RV','eRV','pmra','dpm','pmdec']

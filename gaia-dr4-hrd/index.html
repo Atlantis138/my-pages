@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>盖亚 DR4 赫罗图</title>
+<meta name="description" content="用 Gaia DR4 中太阳周围 200 秒差距内 1,238,892 颗恒星的视差与测光，复现赫罗图。">
+<style>
+:root{--bg:#070b14;--card:#0e1420;--ink:#e8ecf2;--muted:#9aa5b5;--faint:#5d6879;--line:#1f2938;--accent:#f2c46d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.8 "PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Microsoft YaHei",system-ui,sans-serif}
+main{max-width:920px;margin:0 auto;padding:40px 18px 80px}
+a{color:var(--accent)}
+.back{font-size:14px;color:var(--muted);text-decoration:none}
+h1{font-family:"Songti SC","STSong","Noto Serif CJK SC","Noto Serif SC",serif;font-size:clamp(30px,6vw,44px);margin:18px 0 4px;letter-spacing:.04em}
+.en{color:var(--muted);font-style:italic;margin:0}
+.lead{margin:14px 0 26px;color:var(--ink)}
+figure{margin:0 0 10px}
+figure img{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:10px}
+.dl{font-size:14px;color:var(--muted);margin:8px 0 36px}
+.dl a{margin-right:14px}
+h2{font-size:21px;margin:40px 0 10px;padding-top:12px;border-top:1px solid var(--line)}
+p{margin:0 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px;margin:14px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.card b{display:block;font-size:16px}
+.card span{display:block;font-size:12px;color:var(--faint);font-style:italic;margin-bottom:4px}
+.card p{font-size:14px;color:var(--muted);margin:0}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0 14px}
+td,th{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}
+th{color:var(--muted);font-weight:600}
+td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow:auto;font-size:13px;line-height:1.6;color:#cfd7e3}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.note{font-size:14px;color:var(--muted)}
+.zoomable a{position:relative;display:block}
+.zhint{position:absolute;right:12px;bottom:12px;font-size:13px;color:var(--ink);background:rgba(7,11,20,.72);border:1px solid var(--line);border-radius:999px;padding:4px 12px;pointer-events:none}
+#viewer{position:fixed;inset:0;z-index:50;background:#03060c;display:none;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden}
+#viewer.on{display:block}
+#viewer img{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;max-width:none;cursor:grab;-webkit-user-drag:none}
+#viewer img.drag{cursor:grabbing}
+.vbar{position:absolute;top:12px;right:12px;display:flex;gap:6px;z-index:2}
+.vbar button{font:15px/1 system-ui,sans-serif;color:var(--ink);background:rgba(14,20,32,.85);border:1px solid #2a3648;border-radius:8px;min-width:38px;height:38px;padding:0 10px;cursor:pointer}
+.vbar button:hover{border-color:var(--accent)}
+.vinfo{position:absolute;left:12px;bottom:12px;font-size:12px;color:var(--muted);background:rgba(14,20,32,.8);border:1px solid #2a3648;border-radius:8px;padding:5px 10px;z-index:2}
+footer{margin-top:44px;font-size:12px;color:var(--faint)}
+</style>
+</head>
+<body>
+<main>
+<a class="back" href="../">← My Pages</a>
+<h1>盖亚 DR4 赫罗图</h1>
+<p class="en">The Hertzsprung–Russell Diagram from Gaia Data Release 4</p>
+<p class="lead">2026 年 12 月 2 日，欧洲空间局 Gaia 任务发布第四期数据（DR4），基于 2014 年 7 月至 2020 年 1 月共 66 个月的观测。为纪念这次发布，我们从 DR4 主表中取出太阳周围 200 秒差距（约 650 光年）内视差测得最准的 <b>1,238,892</b> 颗恒星，用它们的颜色和绝对星等重新画出天文学最重要的一张图：赫罗图。</p>
+
+<figure class="zoomable">
+  <a href="gaia_dr4_hrd.jpg" id="hrd-open"><img src="gaia_dr4_hrd_1300.jpg" width="1300" height="1760" alt="Gaia DR4 赫罗图：横轴为颜色 BP−RP，纵轴为绝对星等 M_G，标出主序带、红巨星支、红团簇、亚巨星、白矮星序列、Jao 缺口、双星序列与太阳的位置"><span class="zhint">🔍 点击放大查看</span></a>
+</figure>
+<p class="dl">下载：<a href="gaia_dr4_hrd.jpg">2600 px JPG</a><a href="gaia_dr4_hrd_3900.jpg">3900 px JPG</a><a href="gaia_dr4_hrd_300dpi.png">300 dpi PNG（3900×5280，适合打印）</a><a href="scripts/README.md">查询与绘图脚本</a></p>
+
+<h2>这张图是什么</h2>
+<p>二十世纪初，赫茨普龙和罗素各自发现：把恒星按<b>颜色（温度）</b>和<b>真实亮度</b>画在一张图上，它们并不散乱分布，而是聚成几条清楚的带。每条带对应恒星一生中的一个阶段，因此赫罗图被称为恒星演化的“地图”。</p>
+<p>画这张图最难的是“真实亮度”：一颗星看起来暗，可能是它本身暗，也可能只是离得远。Gaia 用<b>视差</b>直接测出每颗星的距离：地球绕太阳公转时，近处恒星相对遥远背景会来回摆动，摆幅越大距离越近。有了距离，就能把视星等 <i>G</i> 换算成绝对星等：</p>
+<pre><code>M_G = G + 5 · log10( ϖ / 100 mas )      ϖ：视差，单位毫角秒</code></pre>
+<p>横轴是 Gaia 蓝、红两个光度计的星等差 <i>G</i><sub>BP</sub> − <i>G</i><sub>RP</sub>：数值越小星越蓝越热，越大越红越冷。图中每个像素的<b>色彩</b>是该颜色恒星的近似真实颜色，<b>亮度</b>表示落在这个小格里的恒星数（取对数）。</p>
+
+<h2>怎么读这张图</h2>
+<div class="grid">
+  <div class="card"><b>主序带</b><span>Main sequence</span><p>从左上斜到右下的明亮主干，约九成恒星在这里。它们在核心把氢聚变成氦，质量越大越亮越蓝，寿命也越短。</p></div>
+  <div class="card"><b>太阳</b><span>the Sun</span><p>M<sub>G</sub> ≈ 4.67，BP−RP ≈ 0.82，位于主序中段：一颗普通的 G 型矮星。</p></div>
+  <div class="card"><b>亚巨星与红巨星支</b><span>Subgiants · Red-giant branch</span><p>核心的氢耗尽后，恒星膨胀、变冷、变亮，先横向穿过亚巨星区，再沿红巨星支向上攀升。</p></div>
+  <div class="card"><b>红团簇</b><span>Red clump</span><p>M<sub>G</sub> ≈ 0.45 处的小团块，是核心稳定燃烧氦的巨星。它们的亮度彼此接近，可以当作测距的“标准烛光”。</p></div>
+  <div class="card"><b>白矮星序列</b><span>White dwarfs</span><p>左下方独立的一条带：类太阳恒星燃尽后留下的地球大小的致密核心，在慢慢冷却。DR2 首次清楚看到它分成两支，一般认为对应氢大气与氦大气。</p></div>
+  <div class="card"><b>Jao 缺口</b><span>Jao gap</span><p>M<sub>G</sub> ≈ 10.1 处横穿主序的细暗线，2018 年由 Gaia 数据发现。它对应约 0.35 倍太阳质量的恒星，内部在这里由“核心辐射＋外层对流”转为完全对流，使光度出现一段不稳定。</p></div>
+  <div class="card"><b>双星序列</b><span>Unresolved binaries</span><p>主序上方约 0.75 等处的平行“影子”：两颗差不多一样的星挨得太近、无法分开，合起来亮了一倍（2.5·log10 2 ≈ 0.75 等）。</p></div>
+  <div class="card"><b>红矮星与超冷矮星</b><span>M dwarfs · ultracool dwarfs</span><p>主序右下端：太阳邻近最常见的恒星，质量只有太阳的十分之一到一半，暗淡、长寿。</p></div>
+</div>
+
+<h2>数据与方法</h2>
+<p>数据取自 ESA Gaia 档案库的 <code>gaiadr4.gaia_source</code> 表，用异步 TAP 服务执行下面的 ADQL 查询（按 <code>source_id</code> 拆成 12 块提交），得到 1,510,866 颗星：</p>
+<pre><code>SELECT source_id, parallax, parallax_over_error, phot_g_mean_mag,
+       phot_bp_mean_mag, phot_rp_mean_mag, bp_rp,
+       phot_g_mean_flux_over_error, phot_bp_mean_flux_over_error,
+       phot_rp_mean_flux_over_error, ruwe, unreliable_astrometry,
+       unreliable_g_photometry, l, b
+FROM gaiadr4.gaia_source
+WHERE parallax > 5 AND parallax_over_error > 10 AND ruwe &lt; 1.4
+  AND phot_g_mean_flux_over_error > 50
+  AND phot_bp_mean_flux_over_error > 10
+  AND phot_rp_mean_flux_over_error > 10</code></pre>
+<p>然后在本地进一步筛选：</p>
+<table>
+<tr><th>步骤</th><th>剩余星数</th></tr>
+<tr><td>下载：视差 &gt; 5 mas（距离 &lt; 200 pc）、视差信噪比 &gt; 10、RUWE &lt; 1.4、G 流量信噪比 &gt; 50</td><td>1,510,866</td></tr>
+<tr><td>BP、RP 流量信噪比 &gt; 20；去掉标记为不可靠的天测与 G 测光</td><td>1,359,462</td></tr>
+<tr><td>BP+RP 流量超额：拟合它随颜色变化的中位趋势，去掉偏离超过 3σ 的源（σ 按 G 星等分段，取稳健估计）。这一步去掉受邻近星混合污染、颜色不可靠的源</td><td>1,238,892</td></tr>
+</table>
+<p class="note">严谨性说明：① 视差信噪比 &gt; 10 意味着单星绝对星等误差小于约 0.22 等，大部分星远好于此（中位视差信噪比约 270）。② 未做星际消光改正；太阳位于低密度的“本地泡”中，200 pc 内消光一般小于 0.05 等，对图形影响很小。③ 视差零点偏差在 DR4 中为百分之一毫角秒量级，对视差大于 5 mas 的样本影响低于 0.01 等。④ 图的上端稀疏，主要因为 200 pc 内本来就很少有明亮的巨星和 O、B 型星；另有约三分之一 G &lt; 4 的亮星因测光饱和、质量不足被筛掉。⑤ 上方的温度与光谱型刻度按主序矮星近似标定（Pecaut &amp; Mamajek 2013），不适用于巨星与白矮星；像素色彩是按颜色指数估计的示意色，饱和度略有增强。</p>
+
+<h2>复现</h2>
+<p><a href="scripts/README.md">scripts/</a> 目录里有完整流程：<code>query.sql</code>（查询）、<code>tap.py</code> / <code>chunks.py</code>（分块异步下载）、<code>prepare.py</code> / <code>hrsel.py</code>（合并与筛选）、<code>poster.py</code>（绘图）。原始数据约 180 MB，不随仓库存放，按 <code>scripts/README.md</code> 的步骤即可重新获取。</p>
+
+<footer>数据：ESA / Gaia / DPAC，Gaia Data Release 4。本工作使用了欧洲空间局 Gaia 任务（https://www.cosmos.esa.int/gaia）的数据，由 Gaia 数据处理与分析联盟（DPAC）处理，DPAC 的经费由参与 Gaia 多边协议的各国机构提供。查询日期 2026-12-03。</footer>
+</main>
+<div id="viewer" role="dialog" aria-modal="true" aria-label="放大查看赫罗图">
+  <img id="vimg" alt="Gaia DR4 赫罗图（可缩放）" draggable="false">
+  <div class="vbar"><button id="vin" title="放大（+）">＋</button><button id="vout" title="缩小（−）">－</button><button id="vfit" title="适应屏幕（0）">适应</button><button id="vclose" title="关闭（Esc）">✕</button></div>
+  <div class="vinfo" id="vinfo"></div>
+</div>
+<script>
+(function(){
+  // 三级清晰度：页面内 1300 px；打开查看器时 2600 px；放大到需要更多像素时再载入 3900 px
+  var LV=[{src:'gaia_dr4_hrd_1300.jpg',w:1300},{src:'gaia_dr4_hrd.jpg',w:2600},{src:'gaia_dr4_hrd_3900.jpg',w:3900}];
+  var W=3900,H=5280; // 以最高清晰度的像素作为坐标
+  var v=document.getElementById('viewer'),img=document.getElementById('vimg'),info=document.getElementById('vinfo');
+  var s=1,tx=0,ty=0,minS=0.1,maxS=1.5,level=-1,loading={};
+  function fitScale(){return Math.min(innerWidth/W,innerHeight/H)*0.96}
+  function setLevel(i){
+    if(i<=level||loading[i])return;
+    loading[i]=1;var pre=new Image();pre.decoding='async';
+    pre.onload=function(){if(i>level){level=i;img.src=LV[i].src;render()}};
+    pre.src=LV[i].src;
+  }
+  function wanted(){var px=s*W*(window.devicePixelRatio||1);return px>LV[1].w*1.05?2:1}
+  function clamp(){
+    var w=W*s,h=H*s;
+    tx=w<=innerWidth?(innerWidth-w)/2:Math.min(0,Math.max(innerWidth-w,tx));
+    ty=h<=innerHeight?(innerHeight-h)/2:Math.min(0,Math.max(innerHeight-h,ty));
+  }
+  function render(){
+    clamp();
+    img.style.width=W+'px';img.style.height=H+'px';
+    img.style.transform='translate('+tx+'px,'+ty+'px) scale('+s+')';
+    var q=level<0?'':LV[level].w+' px';
+    info.textContent='缩放 '+Math.round(s/fitScale()*100)+'%  ·  当前清晰度 '+q+(loading[2]&&level<2?'（高清版载入中…）':'');
+    setLevel(wanted());
+  }
+  function zoomAt(f,cx,cy){
+    var ns=Math.min(maxS,Math.max(minS,s*f));f=ns/s;
+    tx=cx-(cx-tx)*f;ty=cy-(cy-ty)*f;s=ns;render();
+  }
+  function fit(){s=minS=fitScale();tx=ty=0;render()}
+  function open(e){
+    if(e){e.preventDefault()}
+    v.classList.add('on');document.body.style.overflow='hidden';
+    if(level<0){level=0;img.src=LV[0].src}
+    fit();setLevel(1);
+    if(location.hash!=='#zoom')history.pushState(null,'','#zoom');
+  }
+  function close(){v.classList.remove('on');document.body.style.overflow='';if(location.hash==='#zoom')history.back()}
+  document.getElementById('hrd-open').addEventListener('click',open);
+  document.getElementById('vclose').onclick=close;
+  document.getElementById('vin').onclick=function(){zoomAt(1.5,innerWidth/2,innerHeight/2)};
+  document.getElementById('vout').onclick=function(){zoomAt(1/1.5,innerWidth/2,innerHeight/2)};
+  document.getElementById('vfit').onclick=fit;
+  addEventListener('popstate',function(){if(location.hash!=='#zoom'&&v.classList.contains('on')){v.classList.remove('on');document.body.style.overflow=''}});
+  addEventListener('resize',function(){if(v.classList.contains('on')){minS=fitScale();if(s<minS)s=minS;render()}});
+  addEventListener('keydown',function(e){
+    if(!v.classList.contains('on'))return;
+    if(e.key==='Escape')close();
+    else if(e.key==='+'||e.key==='=')zoomAt(1.5,innerWidth/2,innerHeight/2);
+    else if(e.key==='-')zoomAt(1/1.5,innerWidth/2,innerHeight/2);
+    else if(e.key==='0')fit();
+  });
+  v.addEventListener('wheel',function(e){e.preventDefault();zoomAt(Math.exp(-e.deltaY*(e.deltaMode?0.05:0.0018)),e.clientX,e.clientY)},{passive:false});
+  // 指针：单指/鼠标拖动平移，双指捏合缩放，双击放大
+  var pts=new Map(),last=null,pinch=null,lastTap=0;
+  v.addEventListener('pointerdown',function(e){
+    if(e.target.closest('.vbar'))return;
+    v.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});img.classList.add('drag');
+    if(pts.size===2){var a=[...pts.values()];pinch={d:Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)}}
+    var now=Date.now();if(pts.size===1&&now-lastTap<300){zoomAt(s<minS*1.5?2.5:1/2.5,e.clientX,e.clientY);lastTap=0}else lastTap=now;
+  });
+  v.addEventListener('pointermove',function(e){
+    if(!pts.has(e.pointerId))return;var p=pts.get(e.pointerId);
+    var dx=e.clientX-p.x,dy=e.clientY-p.y;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(pts.size===1){tx+=dx;ty+=dy;render()}
+    else if(pts.size===2&&pinch){var a=[...pts.values()];var d=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);
+      zoomAt(d/pinch.d,(a[0].x+a[1].x)/2,(a[0].y+a[1].y)/2);pinch.d=d}
+  });
+  function up(e){pts.delete(e.pointerId);if(pts.size<2)pinch=null;if(!pts.size)img.classList.remove('drag')}
+  v.addEventListener('pointerup',up);v.addEventListener('pointercancel',up);
+  if(location.hash==='#zoom'){history.replaceState(null,'',location.pathname);open()}
+})();
+</script>
+</body>
+</html>

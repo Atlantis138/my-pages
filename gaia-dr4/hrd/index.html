@@ -48,7 +48,7 @@ footer{margin-top:44px;font-size:12px;color:var(--faint)}
 </head>
 <body>
 <main>
-<a class="back" href="../">← My Pages</a>
+<a class="back" href="../">← Gaia DR4 专题</a>
 <h1>盖亚 DR4 赫罗图</h1>
 <p class="en">The Hertzsprung–Russell Diagram from Gaia Data Release 4</p>
 <p class="lead">2026 年 12 月 2 日，欧洲空间局 Gaia 任务发布第四期数据（DR4），基于 2014 年 7 月至 2020 年 1 月共 66 个月的观测。为纪念这次发布，我们从 DR4 主表中取出太阳周围 200 秒差距（约 650 光年）内视差测得最准的 <b>1,238,892</b> 颗恒星，用它们的颜色和绝对星等重新画出天文学最重要的一张图：赫罗图。</p>
@@ -95,7 +95,7 @@ WHERE parallax > 5 AND parallax_over_error > 10 AND ruwe &lt; 1.4
 <tr><td>BP、RP 流量信噪比 &gt; 20；去掉标记为不可靠的天测与 G 测光</td><td>1,359,462</td></tr>
 <tr><td>BP+RP 流量超额：拟合它随颜色变化的中位趋势，去掉偏离超过 3σ 的源（σ 按 G 星等分段，取稳健估计）。这一步去掉受邻近星混合污染、颜色不可靠的源</td><td>1,238,892</td></tr>
 </table>
-<p class="note">严谨性说明：① 视差信噪比 &gt; 10 意味着单星绝对星等误差小于约 0.22 等，大部分星远好于此（中位视差信噪比约 270）。② 未做星际消光改正；太阳位于低密度的“本地泡”中，200 pc 内消光一般小于 0.05 等，对图形影响很小。③ 视差零点偏差在 DR4 中为百分之一毫角秒量级，对视差大于 5 mas 的样本影响低于 0.01 等。④ 图的上端稀疏，主要因为 200 pc 内本来就很少有明亮的巨星和 O、B 型星；另有约三分之一 G &lt; 4 的亮星因测光饱和、质量不足被筛掉。⑤ 上方的温度与光谱型刻度按主序矮星近似标定（Pecaut &amp; Mamajek 2013），不适用于巨星与白矮星；像素色彩是按颜色指数估计的示意色，饱和度略有增强。</p>
+<p class="note">严谨性说明：① 视差信噪比 &gt; 10 意味着单星绝对星等误差小于约 0.22 等，大部分星远好于此（中位视差信噪比约 270）。② 未做星际消光改正；太阳位于低密度的“本地泡”中，200 pc 内消光一般小于 0.05 等，对图形影响很小。③ DR4 视差存在约 −0.05 mas 的零点偏差（类星体的平均视差即为此值；表中逐星给出 <code>tentative_parallax_bias</code>）。对本样本（视差 &gt; 5 mas）而言，它带来的绝对星等偏差不超过 0.02 等，本图未作改正。④ 图的上端稀疏，主要因为 200 pc 内本来就很少有明亮的巨星和 O、B 型星；另有约三分之一 G &lt; 4 的亮星因测光饱和、质量不足被筛掉。⑤ 上方的温度与光谱型刻度按主序矮星近似标定（Pecaut &amp; Mamajek 2013），不适用于巨星与白矮星；像素色彩是按颜色指数估计的示意色，饱和度略有增强。</p>
 
 <h2>复现</h2>
 <p><a href="scripts/README.md">scripts/</a> 目录里有完整流程：<code>query.sql</code>（查询）、<code>tap.py</code> / <code>chunks.py</code>（分块异步下载）、<code>prepare.py</code> / <code>hrsel.py</code>（合并与筛选）、<code>poster.py</code>（绘图）。原始数据约 180 MB，不随仓库存放，按 <code>scripts/README.md</code> 的步骤即可重新获取。</p>

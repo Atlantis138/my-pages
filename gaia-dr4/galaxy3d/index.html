@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>盖亚 DR4 · 三维银河</title>
+<meta name="description" content="用 Gaia DR4 的视差、造父变星与 RR 天琴变星的周光关系，把数百万颗恒星放回银河系与大小麦哲伦云的三维空间。">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="labels"></div>
+
+<header id="head">
+  <a class="back" href="../">← Gaia DR4 专题</a>
+  <h1>三维银河</h1>
+  <p class="sub">Gaia DR4 · <span id="nshown">—</span> 颗恒星的三维位置</p>
+</header>
+
+<section id="caption" aria-live="polite">
+  <div class="cap-k" id="capKicker">导览</div>
+  <h2 id="capTitle">正在载入数据…</h2>
+  <p id="capText">星点按随机顺序分块传输，先到的部分就是一份均匀的子样本，画面会逐渐变密。</p>
+  <div class="cap-nav" id="capNav" hidden>
+    <button id="tourPrev" aria-label="上一站">‹</button><span id="tourStep"></span><button id="tourNext" aria-label="下一站">›</button><button id="tourExit">结束导览</button>
+  </div>
+</section>
+
+<button id="panelToggle" aria-expanded="false" aria-controls="panel">图层与视角</button>
+<aside id="panel">
+  <div class="sec">
+    <h3>视角</h3>
+    <div class="views" id="views"></div>
+    <button class="tour" id="tourStart">▶ 开始导览</button>
+  </div>
+  <div class="sec">
+    <h3>图层 <span class="hint">每层的距离来自不同的测量方法</span></h3>
+    <ul id="layers"></ul>
+  </div>
+  <div class="sec">
+    <h3>显示</h3>
+    <div class="row seg" role="group" aria-label="亮度比例">
+      <button data-mode="structure" class="on">结构增强</button><button data-mode="real">真实比例</button>
+    </div>
+    <p class="hint" id="modeHint"></p>
+    <label class="row">星点数量
+      <select id="budget">
+        <option value="300000">30 万</option><option value="800000">80 万</option><option value="1600000">160 万</option><option value="1e9">全部</option>
+      </select>
+    </label>
+    <label class="row">亮度 <input id="exposure" type="range" min="-2" max="2" step="0.05" value="0"></label>
+    <label class="row chk"><input id="rings" type="checkbox" checked> 银盘参考圈</label>
+    <label class="row chk"><input id="lbls" type="checkbox" checked> 名称标注</label>
+    <label class="row chk"><input id="spin" type="checkbox"> 自动旋转</label>
+  </div>
+  <div class="sec foot"><button id="aboutBtn" class="linkish">数据与方法 →</button></div>
+</aside>
+
+<div id="progress"><i></i></div>
+
+<dialog id="about">
+  <form method="dialog"><button class="close" aria-label="关闭">✕</button></form>
+  <h2>数据与方法</h2>
+  <p>所有星点都来自 2026 年 12 月 2 日发布的 Gaia DR4（ESA 档案库 <code>gaiadr4</code>）。Gaia 本身只测量方向、视差、自行与亮度；要把恒星放进三维空间，还需要距离。视差在几千秒差距外就太小，所以本页<strong>按测距方法分层</strong>，每层如实注明距离来源：</p>
+  <table>
+    <tr><th>图层</th><th>选取</th><th>距离</th></tr>
+    <tr><td>太阳邻域恒星</td><td><code>random_index</code> &lt; 3000 万（全表 20 亿颗中 1.5% 的均匀随机样本），零点改正后视差信噪比 &gt; 10，RUWE &lt; 1.4</td><td>1 / 视差</td></tr>
+    <tr><td>年轻大质量星</td><td>GSP-Phot 有效温度 &gt; 15 000 K，零点改正后视差信噪比 &gt; 10，RUWE &lt; 1.4（全部，不抽样）</td><td>1 / 视差</td></tr>
+    <tr><td>经典造父变星</td><td><code>vari_cepheid</code> 中的 DCEP（基频、第一泛音、多模）</td><td>周光关系</td></tr>
+    <tr><td>RR 天琴变星等</td><td><code>vari_rrlyrae</code> 全部，及 II 型、反常造父变星</td><td>周光关系</td></tr>
+    <tr><td>麦哲伦云成员</td><td><code>lmc_smc_members</code> 成员概率 &gt; 0.9，按 <code>random_index</code> &lt; 4000 万（2%）均匀抽样</td><td>几何模型</td></tr>
+    <tr><td>球状星团成员</td><td>165 个星团，每个在约 15 pc 半径内按星团自行与视差筛选，随机取至多 3000 颗</td><td>星团整体距离</td></tr>
+  </table>
+  <h3>视差零点</h3>
+  <p>DR4 类星体的平均视差约为 −0.05 mas（真实值应为 0），与表中逐星给出的 <code>tentative_parallax_bias</code> 一致。本页所有视差都先减去这一偏差再换算距离；不改正时，3 kpc 处的恒星会被系统性地推远约 15%。</p>
+  <h3>周光关系</h3>
+  <p>脉动变星的周期决定了它的光度。本页使用不受消光影响的 Wesenheit 星等 <i>W</i> = <i>G</i> − 1.90 (<i>G</i><sub>BP</sub> − <i>G</i><sub>RP</sub>)，按类型分别拟合 <i>W</i> 与 log <i>P</i> 的线性关系：<b>斜率</b>由大麦云中的数千颗变星确定（大麦云距离模数 18.477，来自双食双星几何测距）；<b>零点</b>再用银河系内视差信噪比 &gt; 10 的同类变星（视差经零点改正）重新定标，以消除金属丰度差异。麦哲伦云内的变星保留大麦云标定。检验：RR 天琴变星给出的 75 个球状星团距离与 Baumgardt &amp; Vasiliev (2021) 星表一致到几个百分点；经典造父变星的周光弥散仅 0.07 等（约 3% 距离）。</p>
+  <div id="fits"></div>
+  <h3>麦哲伦云与球状星团</h3>
+  <p>在 50–62 kpc 处，单星视差（约 0.02 mas）无法与零区分，所以成员星的距离来自几何模型：大麦云按倾斜圆盘放置（倾角 34.7°、节线方位角 122.5°，van der Marel &amp; Cioni 2001；中心距离 49.59 kpc，Pietrzyński et al. 2019）；小麦云沿视线方向的纵深结构复杂，全部置于平均距离 62.44 kpc（Graczyk et al. 2020），因此在本图中看起来像一张“薄片”。球状星团成员星也放在星团的整体距离上（Baumgardt &amp; Vasiliev 2021），只保留 Gaia 测得的天球位置。</p>
+  <h3>读图须知</h3>
+  <ul>
+    <li>“太阳邻域”层的点集中在太阳周围几千秒差距内，这是视差测距的能力边界，不是银河的边界。</li>
+    <li>银盘上的空洞与楔形缺口大多是星际尘埃遮挡造成的。</li>
+    <li>周光距离的单星误差约 3%（经典造父变星）到 8%（RR 天琴变星），远处的结构会沿视线方向轻微拉长。</li>
+    <li>“结构增强”模式让各层亮度大致相当，便于辨认结构；“真实比例”模式按每个点代表的真实星数调亮度。</li>
+  </ul>
+  <h3>坐标系</h3>
+  <p>银心坐标系采用 astropy 默认参数：太阳到银心 8.122 kpc（GRAVITY 2018），太阳高出银盘 20.8 pc。参考圈画在银盘平面上，以银心为圆心。</p>
+  <p class="credit">数据：ESA / Gaia / DPAC，Gaia Data Release 4；球状星团星表：H. Baumgardt &amp; E. Vasiliev。查询与构建脚本见仓库 <code>gaia-dr4/galaxy3d/scripts/</code>。</p>
+</dialog>
+
+<noscript><p class="nojs">本页需要 JavaScript 与 WebGL。</p></noscript>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

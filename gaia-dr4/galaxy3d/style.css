@@ -60,6 +60,11 @@ input[type=range]{accent-color:var(--accent)}
 .seg button:first-child{border-radius:8px 0 0 8px}
 .seg button:last-child{border-radius:0 8px 8px 0;border-left:0}
 .seg button.on{background:rgba(242,196,109,.12);border-color:var(--accent);color:#fff}
+.ctl{display:grid;grid-template-columns:64px 1fr;align-items:center;gap:8px;margin:7px 0;color:#c8d0db}
+.rng{display:flex;align-items:center;gap:6px;flex:0 0 150px}
+.row{white-space:nowrap}
+.rng input{flex:1;min-width:0}
+.rng output{font-size:12px;color:var(--accent);font-variant-numeric:tabular-nums;min-width:38px;text-align:right}
 .linkish{background:none;border:0;color:var(--accent);cursor:pointer;font:inherit;padding:0}
 
 #progress{position:fixed;left:0;top:0;height:2px;width:100%;pointer-events:none}

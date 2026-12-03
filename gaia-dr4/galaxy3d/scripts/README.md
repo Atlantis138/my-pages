@@ -9,12 +9,15 @@ export REQUESTS_CA_BUNDLE=...            # 如有代理
 # 1. 按 source_id 分块下载（模板里的 {lo}/{hi} 由 chunks2.py 填入）
 python chunks2.py cep.tpl 4  cep          # 经典、II 型、反常造父变星（约 1.9 万）
 python chunks2.py rr.tpl  8  rr           # RR 天琴变星（约 24.6 万）
-python chunks2.py nb.tpl  24 nb           # 太阳邻域：random_index < 3000 万（1.5%），视差信噪比 > 10
-python chunks2.py hot.tpl 24 hot          # Teff > 10 000 K，视差信噪比 > 5（构建时再收紧到 > 15 000 K、> 10）
+python chunks2.py disk.tpl 24 disk        # 全体恒星：random_index < 3000 万中视差信噪比 > 9 的星，
+                                          # 加上 random_index < 600 万中视差信噪比 > 4.5 或 GSP-Phot 距离 < 4 kpc 的星
+python chunks2.py hot.tpl 24 hot2         # Teff > 10 000 K，视差信噪比 > 5（构建时再收紧到 > 15 000 K、> 10）
 python tap.py mc_sample.sql mc_s.csv      # 麦哲伦云成员表与主表联查，random_index < 4000 万（2%）
-# 2. 球状星团成员（星表来自 Baumgardt & Vasiliev）
+# 2. 球状星团成员（星表来自 Baumgardt & Vasiliev），红化取自 Harris (2010)
 mkdir -p ext && curl -o ext/gc_orbits.txt https://people.smp.uq.edu.au/HolgerBaumgardt/globular/orbits_table.txt
-python gc_members.py ext/gc_orbits.txt gc
+curl -o ext/mwgc.dat https://physics.mcmaster.ca/~harris/mwgc.dat
+python gc_members.py ext/gc_orbits.txt gc  # 每团随机取至多 3000 颗
+python gc_counts.py ext/gc_orbits.txt gc   # 达到上限的星团补查完整成员数，写入 gc/counts.csv
 # 3. 生成浏览器用的二进制分块与 manifest.json
 python build_galaxy.py . ../data
 ```
@@ -31,4 +34,13 @@ python build_galaxy.py . ../data
   - 大麦云按倾斜圆盘放置：i = 34.7°，节线方位角 Θ = 122.5°，D₀ = 49.59 kpc。
   - 小麦云全部放在平均距离 62.44 kpc。
 - **坐标**：astropy `Galactocentric` 默认参数（R₀ = 8.122 kpc，z☉ = 20.8 pc）。输出轴为 (X, Z, −Y)，所以 three.js 的 y 轴指向银河北极。
-- **数据格式**：每颗星 8 字节，依次是 int16 ×3（在本层包围盒内量化的位置）、uint8 颜色码、uint8 亮度码。每层整体随机打乱后切成 20 万条一块，所以任意前缀都是均匀子样本。
+- **图层互不重复**：每颗星只出现在一层。变星、球状星团成员、年轻大质量星先各自全量收录，再从两份随机样本中剔除。
+  - 太阳邻域层：1.5% 样本中零点改正后视差信噪比 > 10 的星，每点代表约 67 颗。
+  - 银盘层：0.3% 样本中其余的星，每点代表约 333 颗。距离优先用 GSP-Phot（≤ 4 kpc，麦哲伦云天区内不用），否则用视差信噪比 > 5 的视差。
+  - 以 RR 天琴变星的周光距离为标尺，GSP-Phot 距离在 4 kpc 内偏差 1–2%，更远处系统性偏短（10–20 kpc 偏短约 20%，麦哲伦云成员被放到约 8 kpc），所以截在 4 kpc。
+- **本征颜色与光度**：
+  - 普通恒星用 DR4 的 E(BP−RP) 扣除红化，A_G = 1.90 E(BP−RP)。
+  - 变星的本征颜色由周期–颜色关系给出（RR 天琴变星、II 型与反常造父变星用 |b| > 45° 的银河系星并假定 E(BP−RP) = 0.03；经典造父变星用大麦云成员并假定 0.12），绝对星等 M_G = M_W + 1.90 (BP−RP)₀。
+  - 麦哲伦云取平均红化 0.12 / 0.06；球状星团取 Harris 星表的 E(B−V) × 1.339。E(B−V) > 1.5 的星团未收录，比红巨星支顶端还亮（M_G < −4）的成员视为前景星剔除。
+  - 检验：逐团累加的光度与 Harris 星表总星等相比，中位数暗 0.4 等，与 Gaia 漏掉最暗成员相符。
+- **数据格式**：每颗星 8 字节，依次是 int16 ×3（在本层包围盒内量化的位置）、uint8 本征颜色码、uint8 绝对星等码。manifest 中每层的 `weight` 是每点代表的真实星数，`lmean` 是每点的平均光度。每层整体随机打乱后切成 20 万条一块，所以任意前缀都是均匀子样本。

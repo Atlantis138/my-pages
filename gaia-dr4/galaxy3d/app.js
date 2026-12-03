@@ -10,19 +10,24 @@
   var isMobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760;
 
   // ---------------- layers ----------------
+  // Layers are disjoint; each point stands for `weight` real Gaia stars (from the manifest).
+  // colour = intrinsic BP-RP (same scale as the HR diagram); `color` is used only when colouring by distance method.
+  var GRAD = 'linear-gradient(90deg,#a4beff,#eef0ff,#fff1dc,#ffc98a,#ff9a4a)';
   var LAYERS = [
-    { id: 'nb', name: '太阳邻域恒星', method: '视差', desc: '全表 1.5% 的均匀随机样本，<b>视差测距</b>。勾勒出视差能及的“气泡”，以及尘埃遮出的空洞。',
-      mode: 0, size: 0.010, gain: 0.55, maxPx: 6, sw: 'linear-gradient(90deg,#c3d4ff,#fff1dc,#ff9a4a)' },
-    { id: 'hot', name: '年轻大质量星', method: '视差', desc: '有效温度 &gt; 15 000 K 的 O、B 型星，<b>视差测距</b>。它们只活几千万年，还聚在出生的星协里，标出旋臂的位置。',
-      mode: 2, size: 0.02, gain: 1.1, maxPx: 5.5, color: '#b9cbff' },
-    { id: 'cep', name: '经典造父变星', method: '周光关系', desc: '年轻的脉动巨星，<b>周光关系测距</b>，精度约 3%。能看到几十千秒差距外的银盘与它的翘曲。',
-      mode: 1, size: 0.09, gain: 1.6, maxPx: 6, floor: 0.35, minPx: 2.4, color: '#ffc24a' },
-    { id: 'rr', name: 'RR 天琴变星等老年脉动星', method: '周光关系', desc: '一百多亿岁的老年星，<b>周光关系测距</b>。描出核球、恒星晕、人马座矮星系与麦哲伦云。',
-      mode: 1, size: 0.11, gain: 0.5, maxPx: 4.5, floor: 0.45, minPx: 2.0, color: '#7fd4ff' },
-    { id: 'gc', name: '球状星团成员', method: '星团距离', desc: '165 个球状星团中按自行挑出的成员星，放在星团的已知距离上。',
-      mode: 1, size: 0.012, gain: 0.8, maxPx: 4, floor: 0.05, color: '#ff8fb8' },
+    { id: 'nb', name: '太阳邻域恒星', method: '视差', desc: '全表 1.5% 的均匀随机样本中视差信噪比 &gt; 10 的星，<b>视差测距</b>。',
+      size: 0.012, maxPx: 6, color: '#e6ebf5' },
+    { id: 'disk', name: '银盘恒星', method: '光谱测光', desc: '全表 0.3% 的均匀随机样本中其余的星，<b>GSP-Phot 距离</b>（视差与 BP/RP 光谱联合推算，只取 4 kpc 以内），或视差信噪比 &gt; 5 的视差距离。',
+      size: 0.03, maxPx: 6, color: '#7fd6a6' },
+    { id: 'hot', name: '年轻大质量星', method: '视差', desc: '有效温度 &gt; 15 000 K、视差信噪比 &gt; 10 的 O、B 型星<b>全部</b>收录。它们只活几千万年，聚在出生的星协里，标出旋臂。',
+      size: 0.02, maxPx: 6, color: '#8fb0ff' },
+    { id: 'cep', name: '经典造父变星', method: '周光关系', tracer: true, desc: '年轻的脉动巨星，<b>周光关系测距</b>，精度约 3%。能看到几十千秒差距外的银盘与它的翘曲。',
+      size: 0.06, maxPx: 6, minPx: 1.8, color: '#ffc24a' },
+    { id: 'rr', name: 'RR 天琴变星等老年脉动星', method: '周光关系', tracer: true, desc: '一百多亿岁的老年星，<b>周光关系测距</b>，精度约 8%。描出核球、恒星晕、人马座矮星系与麦哲伦云。',
+      size: 0.06, maxPx: 5, minPx: 1.6, color: '#7fd4ff' },
+    { id: 'gc', name: '球状星团成员', method: '星团距离', desc: '149 个球状星团中按自行挑出的成员星，放在星团的已知距离上；消光按 Harris 星表改正。',
+      size: 0.012, maxPx: 4, color: '#ff8fb8' },
     { id: 'mc', name: '大、小麦哲伦云成员', method: '几何模型', desc: 'DR4 成员星表中的 2% 均匀样本。50–62 kpc 外视差已不可用，按<b>倾斜圆盘模型</b>（大麦云）和平均距离（小麦云）放置。',
-      mode: 0, size: 0.05, gain: 0.6, maxPx: 4.5, sw: 'linear-gradient(90deg,#c3d4ff,#fff1dc,#ff9a4a)' }
+      size: 0.05, maxPx: 4.5, color: '#c8a2ff' }
   ];
   var byId = {}; LAYERS.forEach(function (L) { byId[L.id] = L; L.on = true; L.chunks = []; L.loaded = 0; L.drawn = 0; });
 
@@ -48,9 +53,12 @@
         'void main(){',
         '  vec3 c = texture2D(tSrc, vUv).rgb;',
         '  float l = max(max(c.r, c.g), c.b);',
-        '  float m = 1.0 - exp(-1.25 * l);',              // compress luminance
-        '  vec3 h = l > 1e-5 ? c / l : vec3(0.0);',
-        '  vec3 o = h * m + vec3(0.6) * max(m - 0.82, 0.0);', // cores whiten gently
+        // asinh stretch (as for astronomical images): linear for faint light, logarithmic for bright, so a diffuse disc
+        // and individual luminous stars stay visible together; hue is preserved, saturated cores whiten gently
+        '  float q = 6.0, x = q * l;',
+        '  float m = clamp(log(x + sqrt(x * x + 1.0)) / log(q * 3.0 + sqrt(q * q * 9.0 + 1.0)), 0.0, 1.0);',
+        '  vec3 h = l > 1e-6 ? c / l : vec3(0.0);',
+        '  vec3 o = h * m + vec3(0.6) * max(m - 0.82, 0.0);',
         '  o = pow(o, vec3(1.0 / 1.12)) + vec3(0.012, 0.016, 0.03);',
         '  gl_FragColor = vec4(o, 1.0);',
         '}'].join('\n')
@@ -76,32 +84,34 @@
   var bp = function (v) { return (v + 0.6) / 5.1; };
   var RAMP_BPRP = rampTex([[0, '#8fb0ff'], [bp(-0.2), '#a4beff'], [bp(0.0), '#c3d4ff'], [bp(0.35), '#eef0ff'], [bp(0.65), '#fffaf2'], [bp(0.85), '#fff1dc'],
     [bp(1.05), '#ffe0b5'], [bp(1.45), '#ffc98a'], [bp(1.85), '#ffb466'], [bp(2.5), '#ff9a4a'], [bp(3.2), '#ff7f38'], [1, '#ff5a2c']]);
-  var RAMP_TEFF = rampTex([[0, '#d6e1ff'], [0.4, '#b7caff'], [1, '#93afff']]);
 
+  // Each point carries energy  uK * L  (uK = exposure x stars-per-point x tracer boost; L = luminosity in L_sun, or 1 when counting stars).
+  // Points have a fixed world size; when clamped to [uMinPx, uMaxPx] pixels the intensity is rescaled so the energy is conserved,
+  // i.e. received flux falls off as 1/d^2 and a resolved cloud keeps its surface brightness.
   var VS = [
     'attribute vec2 cm;',
-    'uniform vec3 uLo; uniform vec3 uSpan; uniform float uSize; uniform float uAlpha; uniform float uPx; uniform float uMinPx; uniform float uMaxPx; uniform float uFloor;',
-    'uniform int uMode; uniform vec3 uColor; uniform sampler2D uRamp;',
+    'uniform vec3 uLo; uniform vec3 uSpan; uniform float uSize; uniform float uK; uniform float uLum; uniform float uPx; uniform float uMinPx; uniform float uMaxPx;',
+    'uniform float uColMode; uniform vec3 uColor; uniform sampler2D uRamp;',
     'varying vec3 vCol; varying float vA;',
     'void main(){',
     '  vec3 p = uLo + (position * 0.5 + 0.5) * uSpan;',
     '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
     '  gl_Position = projectionMatrix * mv;',
-    '  float m = cm.y;',
-    '  float px = uSize * (0.45 + 1.1 * m * m) * uPx / max(-mv.z, 1e-4);',
-    '  float a = uAlpha * (0.3 + 0.9 * m * m);',
-    '  if (px < uMinPx) { a *= max((px * px) / (uMinPx * uMinPx), uFloor); px = uMinPx; }',
-    '  if (px > uMaxPx) { a *= uMaxPx / px; px = uMaxPx; }',
+    '  float M = 16.0 - cm.y * 26.0;',
+    '  float L = mix(1.0, pow(10.0, -0.4 * (M - 4.67)), uLum);',
+    '  float px0 = uSize * uPx / max(-mv.z, 1e-4);',
+    '  float px = clamp(px0, uMinPx, uMaxPx);',
+    '  float a = uK * L * (px0 * px0) / (px * px) * (1e-4 / (uSize * uSize));',
     '  gl_PointSize = px;',
-    '  vA = a;',
-    '  vCol = uMode == 1 ? uColor : texture2D(uRamp, vec2(cm.x, 0.5)).rgb;',
+    '  vA = min(a, 2000.0);',
+    '  vCol = uColMode > 0.5 ? uColor : texture2D(uRamp, vec2(cm.x, 0.5)).rgb;',
     '  if (mv.z > -0.002) vA = 0.0;',
     '}'].join('\n');
   var FS = [
     'varying vec3 vCol; varying float vA;',
     'void main(){',
     '  vec2 d = gl_PointCoord - 0.5; float r2 = dot(d, d) * 4.0;',
-    '  if (r2 > 1.0 || vA < 0.002) discard;',
+    '  if (r2 > 1.0 || vA < 1e-4) discard;',
     '  float g = exp(-r2 * 3.2);',
     '  gl_FragColor = vec4(vCol * vA * g, 1.0);',
     '}'].join('\n');
@@ -111,9 +121,9 @@
       vertexShader: VS, fragmentShader: FS, transparent: true, depthWrite: false, depthTest: false,
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
       uniforms: {
-        uLo: { value: new THREE.Vector3() }, uSpan: { value: new THREE.Vector3() }, uSize: { value: L.size }, uAlpha: { value: 1 },
-        uPx: { value: 1 }, uMinPx: { value: 1.5 }, uMaxPx: { value: 6 }, uFloor: { value: L.floor || 0 }, uMode: { value: L.mode }, uColor: { value: new THREE.Color(L.color || '#ffffff') },
-        uRamp: { value: L.mode === 2 ? RAMP_TEFF : RAMP_BPRP }
+        uLo: { value: new THREE.Vector3() }, uSpan: { value: new THREE.Vector3() }, uSize: { value: L.size }, uK: { value: 0 }, uLum: { value: 1 },
+        uPx: { value: 1 }, uMinPx: { value: 1.5 }, uMaxPx: { value: 6 }, uColMode: { value: 0 }, uColor: { value: new THREE.Color(L.color) },
+        uRamp: { value: RAMP_BPRP }
       }
     });
     L.group = new THREE.Group(); scene.add(L.group);
@@ -149,26 +159,27 @@
     var mid = [(lmc[0] + smc[0]) / 2, (lmc[1] + smc[1]) / 2, (lmc[2] + smc[2]) / 2];
     V = {
       overview: { name: '银河全景', t: [0, -12, 18], c: sph(88, 62, 200) },
-      sun: { name: '太阳邻域', t: sun, c: sph(3.4, 38, 200) },
+      sun: { name: '太阳邻域', t: sun, c: sph(3.4, 38, 200), ex: -1.6 },
       face: { name: '俯视银盘', t: [-3, 0, 0], c: sph(46, 0.5, 180) },
-      arms: { name: '旋臂近景', t: [sun[0] + 0.4, 0, 0], c: sph(10.5, 0.5, 180) },
+      arms: { name: '旋臂近景', t: [sun[0] + 0.4, 0, 0], c: sph(10.5, 0.5, 180), ex: 0.7 },
       edge: { name: '侧看银盘', t: [0, 0, 0], c: sph(42, 88, 90) },
       bulge: { name: '银心与核球', t: [0, 0, 0], c: sph(16, 66, 170) },
-      halo: { name: '球状星团与晕', t: [26, 6, 0], c: sph(100, 84, 90), ex: 1.2 },
+      halo: { name: '球状星团与晕', t: [26, 6, 0], c: sph(100, 84, 90), ex: 1.6 },
       mc: { name: '麦哲伦云', t: mid, c: (function () { // look roughly from the Sun's direction, offset to reveal depth
         var d = new THREE.Vector3().fromArray(sun).sub(new THREE.Vector3().fromArray(mid)).normalize();
         var side = new THREE.Vector3().crossVectors(d, new THREE.Vector3(0, 1, 0)).normalize();
         return d.multiplyScalar(36).add(side.multiplyScalar(14)).toArray(); })() }
     };
   }
+  // b = tracer boost for the step (1 = true proportion)
   var TOUR = [
-    { v: 'overview', k: '1 / 7 · 全景', t: '银河与它的邻居', x: '每个光点都是 Gaia DR4 中的一颗真实恒星。中央扁平的是银河系，左下方远处两团是大、小麦哲伦云。不同颜色的点来自不同的测距方法：要把恒星放进三维空间，距离是最难测的一维。', L: null },
-    { v: 'sun', k: '2 / 7 · 视差', t: '视差能看多远', x: 'Gaia 的核心本领是测视差：地球绕太阳公转时，近处恒星相对遥远背景来回摆动。DR4 能把视差测到百万分之一角秒量级，但到几千秒差距外仍会太小。所以视差测距的恒星聚成太阳周围的一个“气泡”，气泡上的空洞和楔形缺口是星际尘埃挡住了视线。', L: ['nb', 'hot'] },
-    { v: 'arms', k: '3 / 7 · 旋臂', t: '年轻大质量星标出旋臂', x: '从银河北极俯视太阳周围。蓝白色的是表面温度超过一万五千度的 O、B 型星，诞生不过几千万年，仍聚在一个个星协里，连成几段弧：太阳所在的猎户臂、靠银心一侧的人马臂（船底座方向）。指向太阳的放射状条纹与楔形空洞，来自距离误差和尘埃遮挡。', L: ['hot', 'nb'] },
-    { v: 'edge', k: '4 / 7 · 翘曲', t: '银盘并不平', x: '侧过来看，造父变星（金色）勾出的银盘在外侧向上、向下翘起，像一顶宽檐帽。这是 Gaia 时代被清楚测出的“银盘翘曲”。造父变星的周期告诉我们它的真实亮度，和看起来的亮度一比就得到距离，精度约 3%。', L: ['cep', 'hot'] },
-    { v: 'bulge', k: '5 / 7 · 核球', t: '银心周围的老年恒星', x: '青色的 RR 天琴变星都超过一百亿岁。它们在银心周围聚成一团核球，在银盘方向被尘埃挡住了一条带。银心本身（十字处）离太阳约 8.1 千秒差距。', L: ['rr'] },
-    { v: 'halo', k: '6 / 7 · 晕', t: '球状星团与恒星晕', x: '把视野拉远，老年恒星组成一个包裹银河的球状“晕”，粉色的球状星团散布其中。银盘右下方的一团是正被银河潮汐撕碎的人马座矮星系，M54 是它的核心；它被潮汐拉出的星流向右上方延伸，但在这个尺度上十分稀疏，只隐约可见。那几道细长的“针”，是球状星团里 RR 天琴变星的距离误差。', L: ['rr', 'gc'] },
-    { v: 'mc', k: '7 / 7 · 麦哲伦云', t: '大、小麦哲伦云', x: '五万秒差距外，单颗恒星的视差已与零无法区分；DR4 靠自行（天球上的运动）把数千万颗成员星挑出来。大麦云按倾斜圆盘放置，小麦云放在平均距离上。混在其中的变星则由周光关系各自定距：它们勾出了大麦云的倾斜和小麦云沿视线方向的纵深。', L: ['mc', 'rr', 'cep'] }
+    { v: 'overview', k: '1 / 7 · 全景', t: '银河与它的邻居', b: 1, x: '每个光点都是 Gaia DR4 中的一颗真实恒星，亮度按真实的星数与光度、颜色按恒星本身的颜色显示。这片亮斑是太阳周围几千秒差距内能逐颗测出距离的恒星，只是银河系的一角；左下方远处两团是大、小麦哲伦云。', L: null },
+    { v: 'sun', k: '2 / 7 · 视差', t: '视差能看多远', b: 1, x: 'Gaia 的核心本领是测视差：地球绕太阳公转时，近处恒星相对遥远背景来回摆动。DR4 能把视差测到百万分之一角秒量级，再结合 BP/RP 光谱推算的距离，能逐颗定位到约 4 千秒差距。星海中的暗带与空洞是星际尘埃挡住了视线。', L: ['nb', 'disk', 'hot'] },
+    { v: 'arms', k: '3 / 7 · 旋臂', t: '年轻大质量星标出旋臂', b: 1, x: '从银河北极俯视太阳周围。蓝白色的亮星是表面温度超过一万五千度的 O、B 型星，比太阳亮数千到数十万倍，诞生不过几千万年，仍聚在一个个星协里，连成几段弧：太阳所在的猎户臂、靠银心一侧的人马臂（船底座方向）。指向太阳的放射状条纹来自距离误差。这一站只显示 O、B 型星：按光度看，太阳附近的光其实主要来自数量多得多的红巨星，旋臂反而不显眼。', L: ['hot'] },
+    { v: 'edge', k: '4 / 7 · 翘曲', t: '银盘并不平', b: 100, x: '侧过来看，造父变星勾出的银盘在外侧向上、向下翘起，像一顶宽檐帽。这是 Gaia 时代被清楚测出的“银盘翘曲”。造父变星的周期告诉我们它的真实亮度，和看起来的亮度一比就得到距离，精度约 3%。它们极其稀少，这一站把它们放大了 100 倍。', L: ['cep', 'hot'] },
+    { v: 'bulge', k: '5 / 7 · 核球', t: '银心周围的老年恒星', b: 100, x: 'RR 天琴变星都超过一百亿岁，是黄白色的脉动星。它们在银心周围聚成一团核球，在银盘方向被尘埃挡住了一条带。银心本身（十字处）离太阳约 8.1 千秒差距。这一站把变星放大了 100 倍。', L: ['rr'] },
+    { v: 'halo', k: '6 / 7 · 晕', t: '球状星团与恒星晕', b: 300, x: '把视野拉远，老年恒星组成一个包裹银河的球状“晕”，球状星团散布其中。银盘右下方的一团是正被银河潮汐撕碎的人马座矮星系，M54 是它的核心；它被拉出的星流向右上方延伸，但十分稀疏，只隐约可见。那几道细长的“针”，是球状星团里 RR 天琴变星的距离误差。（变星放大 300 倍）', L: ['rr', 'gc'] },
+    { v: 'mc', k: '7 / 7 · 麦哲伦云', t: '大、小麦哲伦云', b: 10, x: '五万秒差距外，单颗恒星的视差已与零无法区分；DR4 靠自行把上千万颗成员星挑出来，按倾斜圆盘（大麦云）与平均距离（小麦云）放置。混在其中的变星由周光关系各自定距（这一站放大 10 倍）：它们勾出大麦云的倾斜和小麦云沿视线方向的纵深。', L: ['mc', 'rr', 'cep'] }
   ];
 
   // ---------------- UI ----------------
@@ -177,13 +188,12 @@
     var ul = $('layers');
     LAYERS.forEach(function (L) {
       var li = document.createElement('li');
-      var sw = L.sw ? 'background:' + L.sw + ';color:#ffd7a8' : 'background:' + L.color + ';color:' + L.color;
-      li.innerHTML = '<input type="checkbox" checked aria-label="' + L.name + '"><span class="nm"><span class="sw" style="' + sw + '"></span>' + L.name +
+      li.innerHTML = '<input type="checkbox" checked aria-label="' + L.name + '"><span class="nm"><span class="sw"></span>' + L.name +
         '</span><span class="ct" id="ct_' + L.id + '"></span><span class="ds">' + L.desc + '</span>';
       var cb = li.querySelector('input');
-      cb.addEventListener('change', function () { L.on = cb.checked; L.group.visible = L.on; dirty(); });
+      cb.addEventListener('change', function () { L.on = cb.checked; L.group.visible = L.on; allocate(); });
       li.addEventListener('click', function (e) { if (e.target !== cb) { cb.checked = !cb.checked; cb.dispatchEvent(new Event('change')); } });
-      L.cb = cb; ul.appendChild(li);
+      L.cb = cb; L.swEl = li.querySelector('.sw'); ul.appendChild(li);
     });
     var vw = $('views');
     Object.keys(V).forEach(function (k) {
@@ -213,11 +223,12 @@
     $('capNav').hidden = false; $('capKicker').textContent = '导览 ' + s.k; $('capTitle').textContent = s.t; $('capText').textContent = s.x;
     $('tourStep').textContent = (tourIdx + 1) + ' / ' + TOUR.length;
     LAYERS.forEach(function (L) { var on = !s.L || s.L.indexOf(L.id) >= 0; L.on = on; L.cb.checked = on; L.group.visible = on; });
+    st.boost = s.b || 1; st.method = !!s.m; st.lum = s.lum !== false; syncUI(); allocate();
     goView(s.v); markView(s.v); closePanelMobile();
   }
   function endTour() {
     if (tourIdx < 0) return; tourIdx = -1; $('capNav').hidden = true;
-    LAYERS.forEach(function (L) { L.on = true; L.cb.checked = true; L.group.visible = true; }); dirty();
+    LAYERS.forEach(function (L) { L.on = true; L.cb.checked = true; L.group.visible = true; }); allocate();
   }
   $('tourStart').onclick = function () { showTour(0); };
   $('tourNext').onclick = function () { showTour(tourIdx + 1); };
@@ -231,10 +242,28 @@
   $('lbls').onchange = function () { labelsEl.style.display = this.checked ? '' : 'none'; dirty(); };
   $('spin').onchange = function () { controls.autoRotate = this.checked; controls.autoRotateSpeed = 0.35; dirty(); };
   $('exposure').oninput = function () { applyGains(); };
-  var mode = 'structure';
-  Array.prototype.forEach.call(document.querySelectorAll('.seg button'), function (b) {
-    b.onclick = function () { mode = b.dataset.mode; document.querySelectorAll('.seg button').forEach(function (x) { x.classList.toggle('on', x === b); }); applyGains(); };
-  });
+  // display state: weighting (light / star counts), tracer boost (x1 = true proportion), colouring (intrinsic colour / distance method)
+  var st = { lum: true, boost: 1, method: false };
+  function segInit(id, key, map) {
+    var bs = document.querySelectorAll('#' + id + ' button');
+    Array.prototype.forEach.call(bs, function (b) {
+      b.onclick = function () { st[key] = map(b.dataset.v); syncUI(); applyGains(); };
+    });
+  }
+  segInit('segW', 'lum', function (v) { return v === 'lum'; });
+  segInit('segC', 'method', function (v) { return v === 'method'; });
+  $('boost').oninput = function () { st.boost = Math.round(Math.pow(10, +this.value)); syncUI(); applyGains(); };
+  function syncUI() {
+    document.querySelectorAll('#segW button').forEach(function (b) { b.classList.toggle('on', (b.dataset.v === 'lum') === st.lum); });
+    document.querySelectorAll('#segC button').forEach(function (b) { b.classList.toggle('on', (b.dataset.v === 'method') === st.method); });
+    $('boost').value = Math.log10(st.boost); $('boostVal').textContent = '×' + st.boost;
+    LAYERS.forEach(function (L) { if (L.swEl) { L.swEl.style.background = st.method ? L.color : GRAD; L.swEl.style.color = st.method ? L.color : '#ffd7a8'; } });
+    var nb = byId.nb, w = Math.round(perPoint(nb)), wd = Math.round(perPoint(byId.disk));
+    $('modeHint').innerHTML = (st.lum
+      ? '每个点的亮度 = 它代表的星数 × 光度，相当于用眼睛（相机）看：光主要来自少数明亮的大质量星与巨星。'
+      : '每个点的亮度只取决于它代表的星数，相当于恒星普查：数量最多的是暗弱的矮星。') +
+      ' 邻域层一点约代表 ' + w + ' 颗星，银盘层约 ' + wd + ' 颗，变星层一点即一颗' + (st.boost > 1 ? '（现放大 ' + st.boost + ' 倍）' : '（真实比例）') + '。';
+  }
   var budgetSel = $('budget');
   budgetSel.value = isMobile ? '800000' : '1600000';
   budgetSel.onchange = function () { allocate(); };
@@ -242,29 +271,29 @@
   // ---------------- budget & gains ----------------
   var MAN = null;
   function allocate() {
-    // every layer except the small Cepheid one is subsampled; rarer tracer layers keep a larger share
-    var B = +budgetSel.value, boost = { nb: 1, hot: 1, rr: 3, gc: 2, mc: 2 }, cep = byId.cep;
-    cep.target = cep.count;
-    var rest = Math.max(0, B - cep.count), ids = Object.keys(boost);
+    // the budget goes to the visible layers only; the small Cepheid layer is always complete,
+    // rarer tracer layers keep a larger share of the rest
+    var B = +budgetSel.value, boost = { nb: 1, disk: 1, hot: 1, rr: 3, gc: 2, mc: 2 }, cep = byId.cep;
+    LAYERS.forEach(function (L) { L.target = 0; });
+    cep.target = cep.on ? cep.count : 0;
+    var rest = Math.max(0, B - cep.target), ids = Object.keys(boost).filter(function (id) { return byId[id].on; });
     var sum = function (f) { return ids.reduce(function (s, id) { var L = byId[id]; return s + Math.min(L.count, Math.round(L.count * f * boost[id])); }, 0); };
     var lo = 0, hi = 1;
     if (sum(1) <= rest) lo = 1; else for (var k = 0; k < 40; k++) { var mid = (lo + hi) / 2; if (sum(mid) > rest) hi = mid; else lo = mid; }
     ids.forEach(function (id) { var L = byId[id]; L.target = Math.min(L.count, Math.round(L.count * lo * boost[id])); });
-    pump(); updateDraw();
+    if (MAN) { pump(); updateDraw(); }
   }
+  var K0 = 9e-4, LREF = 1;
   function applyGains() {
     var ex = Math.pow(2, +$('exposure').value);
-    $('modeHint').textContent = mode === 'real'
-      ? '按每个点代表的真实星数调亮度：邻域层一点约代表 ' + Math.round(perPoint(byId.nb)) + ' 颗星，变星层一点即一颗。稀少的变星因此几乎看不见——这正是它们在银河中的真实比例。'
-      : '各层亮度分别调节，便于辨认结构；点的疏密仍是真实的（同一层内）。';
     LAYERS.forEach(function (L) {
-      var g = mode === 'real' ? 0.0035 * perPoint(L) : L.gain;
-      L.mat.uniforms.uAlpha.value = Math.min(g, 3) * ex * (mode === 'structure' ? densityComp(L) : 1);
+      var u = L.mat.uniforms;
+      u.uK.value = ex * K0 * perPoint(L) * (L.tracer ? st.boost : 1) * (st.lum ? 1 / LREF : 1);
+      u.uLum.value = st.lum ? 1 : 0; u.uColMode.value = st.method ? 1 : 0;
     });
     dirty();
   }
-  function perPoint(L) { return (L.weight || 1) * (L.count / Math.max(1, L.drawn || L.count)); }
-  function densityComp(L) { return Math.sqrt(Math.max(1, L.count / Math.max(1, L.drawn))); } // keep look similar across budgets
+  function perPoint(L) { return (L.weight || 1) * ((L.count || 1) / Math.max(1, L.drawn || L.count || 1)); }
 
   // ---------------- data loading ----------------
   var queue = [], inflight = 0, MAXF = 3, bytesTotal = 0, bytesDone = 0;
@@ -313,7 +342,7 @@
       var ct = $('ct_' + L.id); if (ct) ct.textContent = fmt(drawn) + (drawn < L.count ? ' / ' + fmt(L.count) : '');
     });
     $('nshown').textContent = shown.toLocaleString('zh-CN');
-    applyGains();
+    syncUI(); applyGains();
   }
   function progress() {
     var p = bytesTotal ? bytesDone / bytesTotal : 0, bar = $('progress').firstChild;
@@ -384,11 +413,14 @@
     MAN = M;
     LAYERS.forEach(function (L) {
       var m = M[L.id]; if (!m) { L.count = 0; L.files = []; L.req = []; return; }
-      L.count = m.count; L.files = m.files; L.req = []; L.weight = m.weight || 1;
+      L.count = m.count; L.files = m.files; L.req = []; L.weight = m.weight || 1; L.lmean = m.lmean || 1;
       var lo = m.lo, hi = m.hi;
       L.mat.uniforms.uLo.value.set(lo[0], lo[1], lo[2]); L.mat.uniforms.uSpan.value.set(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
     });
-    defineViews(M); buildUI(M);
+    // reference luminosity: mean light per star of the two all-star samples, so both weightings start at a similar exposure
+    var sw_ = 0, sl_ = 0; ['nb', 'disk'].forEach(function (id) { var L = byId[id]; if (L.count) { sw_ += L.weight * L.count; sl_ += L.weight * L.count * L.lmean; } });
+    LREF = sw_ ? sl_ / sw_ : 1;
+    defineViews(M); buildUI(M); syncUI();
     addLabel('太阳', M.sun, 'sun', 0, 400);
     addLabel('银心 · 人马座 A*', [0, 0, 0], 'big', 2, 400);
     addLabel('大麦哲伦云', M.places.lmc, 'big', 8, 1000);
@@ -406,7 +438,7 @@
       controls.target.fromArray(V.overview.t); camera.position.fromArray(V.overview.t).add(new THREE.Vector3().fromArray(sph(260, 70, 230)));
       goView('overview'); markView('overview');
       $('capKicker').textContent = 'Gaia DR4'; $('capTitle').textContent = '银河与它的邻居';
-      $('capText').textContent = '每个光点都是 Gaia DR4 中的一颗真实恒星，按不同的测距方法分层放进三维空间。拖动旋转、滚轮或双指缩放；点“开始导览”看七个看点。';
+      $('capText').textContent = '每个光点都是 Gaia DR4 中的一颗真实恒星，按真实的星数、光度与颜色显示。拖动旋转、滚轮或双指缩放；面板里的“示踪星放大”能让稀少的变星勾出远处的结构。点“开始导览”看七个看点。';
     }
     requestAnimationFrame(frame);
   }).catch(function (e) { console.error(e); $('capTitle').textContent = '数据载入失败'; $('capText').textContent = String(e); });

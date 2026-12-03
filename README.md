@@ -4,6 +4,7 @@
 
 | 作品 | 文件夹 |
 |---|---|
+| 盖亚 DR4 赫罗图 | `gaia-dr4-hrd/` |
 | 环乡（环世界小镇的后山） | `ring-hometown/` |
 | 相机参数实验室 | `camera-lab/` |
 | 设计风格图鉴 | `design-styles/` |

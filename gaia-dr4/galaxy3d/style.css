@@ -134,3 +134,30 @@ dialog#about .credit{color:var(--faint);font-size:12px}
   .lb{font-size:11px}
 }
 .row.chk{white-space:normal}
+
+/* movement modes: 沙盘 / 漫游 switch, speed and position read-out, touch joystick */
+#nav{position:fixed;top:12px;right:324px;z-index:2;display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none}
+#nav>*{pointer-events:auto}
+body.pcol #nav{right:150px}
+#modeSeg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:2px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+#modeSeg button{border:0;background:transparent;color:var(--muted);border-radius:999px!important;padding:5px 13px;font:inherit;font-size:13px;cursor:pointer;text-align:center}
+#modeSeg button:hover{color:var(--ink)}
+#modeSeg button.on{background:rgba(242,196,109,.16);color:#fff;box-shadow:inset 0 0 0 1px var(--accent)}
+#flyHud{display:none;align-items:center;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:3px 10px 3px 4px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+body.fly #flyHud{display:flex}
+#flyHud button{width:24px;height:24px;border-radius:50%;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;font:inherit;font-size:14px;line-height:1;padding:0}
+#flyHud button:hover{border-color:var(--accent)}
+#spd{min-width:30px;text-align:center;color:var(--accent)}
+#where{margin-left:4px;white-space:nowrap}
+#joy{display:none;position:fixed;left:22px;bottom:150px;width:116px;height:116px;border-radius:50%;z-index:2;touch-action:none;
+  background:radial-gradient(circle,rgba(255,255,255,.05) 0 55%,rgba(255,255,255,.09) 56% 100%);border:1px solid rgba(160,180,210,.35);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+#joy i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:rgba(242,196,109,.28);border:1px solid rgba(242,196,109,.7);pointer-events:none}
+body.fly.touch #joy{display:block}
+.lb.go{cursor:pointer}
+.lb.go:hover{color:var(--accent)}
+@media (max-width:760px){
+  #nav,body.pcol #nav{top:52px;right:10px}
+  #modeSeg button{padding:4px 11px;font-size:12.5px}
+  #where{display:none}
+  #joy{left:16px;width:104px;height:104px}
+}

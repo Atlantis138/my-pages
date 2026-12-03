@@ -7,7 +7,7 @@
   'use strict';
   // bump VER (here and in index.html) whenever app.js, style.css or data/ change: GitHub Pages lets browsers cache
   // files for 10 minutes, and an old app.js or old data chunks mixed with new files break the page
-  var VER = '20261203f';
+  var VER = '20261203g';
   var DATA = 'data/';
   var $ = function (id) { return document.getElementById(id); };
   var isMobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760;
@@ -79,7 +79,8 @@
         '}'].join('\n')
     })));
   }
-  var camera = new THREE.PerspectiveCamera(50, 1, 0.005, 3000);
+  var camera = new THREE.PerspectiveCamera(50, 1, 0.003, 3000);
+  camera.rotation.order = 'YXZ';   // yaw about the Galactic pole, then pitch: no roll in fly mode
   var controls = new THREE.OrbitControls(camera, canvas);
   controls.enableDamping = true; controls.dampingFactor = 0.08; controls.rotateSpeed = 0.6;
   controls.zoomSpeed = 1.1; controls.minDistance = 0.05; controls.maxDistance = 600;
@@ -226,9 +227,15 @@
 
   // ---------------- labels ----------------
   var labelsEl = $('labels'), labels = [];
-  function addLabel(text, pos, cls, near, far) {
+  // go: viewing distance (kpc) when the label is clicked or tapped -> fly there
+  function addLabel(text, pos, cls, near, far, go) {
     var el = document.createElement('div'); el.className = 'lb ' + (cls || ''); el.textContent = text; labelsEl.appendChild(el);
-    labels.push({ el: el, p: new THREE.Vector3().fromArray(pos), near: near || 0, far: far || 1e9, vis: null });
+    var l = { el: el, p: new THREE.Vector3().fromArray(pos), near: near || 0, far: far || 1e9, vis: null, go: go || 0 };
+    if (go) {
+      el.classList.add('go'); el.title = '飞到' + text; el.setAttribute('role', 'button');
+      el.addEventListener('click', function (e) { e.stopPropagation(); goTo(l.p, l.go); });
+    }
+    labels.push(l);
   }
   var GC_NAMES = { NGC_5139: 'ω 半人马座', NGC_104: '杜鹃座 47', NGC_6121: 'M4', NGC_6205: 'M13', NGC_6656: 'M22', NGC_2419: 'NGC 2419', NGC_7078: 'M15', NGC_5272: 'M3', NGC_6715: 'M54（人马座矮星系核心）' };
 
@@ -249,18 +256,21 @@
       mc: { name: '麦哲伦云', t: mid, s: 0.6, ex: 0.8, c: (function () { // look roughly from the Sun's direction, offset to reveal depth
         var d = new THREE.Vector3().fromArray(sun).sub(new THREE.Vector3().fromArray(mid)).normalize();
         var side = new THREE.Vector3().crossVectors(d, new THREE.Vector3(0, 1, 0)).normalize();
-        return d.multiplyScalar(36).add(side.multiplyScalar(14)).toArray(); })() }
+        return d.multiplyScalar(36).add(side.multiplyScalar(14)).toArray(); })() },
+      // fly view: the camera sits on the Sun (t + c) looking towards the Galactic centre, in 漫游 mode
+      sky: { name: '从太阳看星空', fly: true, t: [sun[0] + 1, sun[1], sun[2]], c: [-1, 0, 0], s: 0.45, ex: -0.6 }
     };
   }
   // s = significance of the step (0 = true proportions; see applyGains), L = layers shown (null = all)
   var TOUR = [
-    { v: 'overview', k: '1 / 7 · 全景', t: '银河与它的邻居', L: null, x: '每个光点都是 Gaia DR4 中的一颗真实恒星，颜色是恒星本身的颜色。中央的亮斑是太阳周围几千秒差距内能逐颗测出距离的恒星，只是银河系的一角。更远处靠稀少的变星示踪：这一站把“显著度”调到 ×63，让它们勾出核球、恒星晕和右下方远处的大、小麦哲伦云。' },
-    { v: 'sun', k: '2 / 7 · 视差', t: '视差能看多远', L: POPS, x: 'Gaia 的核心本领是测视差：地球绕太阳公转时，近处恒星相对遥远背景来回摆动。DR4 能逐颗定位到约 4 千秒差距（更远处用 BP/RP 光谱推算的 GSP-Phot 距离）。星海中的暗带与空洞是星际尘埃挡住了视线。面板里的小赫罗图标出了五类恒星，点击即可单独开关。' },
-    { v: 'arms', k: '3 / 7 · 旋臂', t: '年轻大质量星标出旋臂', L: ['ob'], x: '从银河北极俯视太阳周围。蓝白色的亮星是表面温度超过一万五千度的 O、B 型星，比太阳亮数千到数十万倍，诞生不过几千万年，仍聚在一个个星协里，连成几段弧：太阳所在的猎户臂、靠银心一侧的人马臂（船底座方向）。指向太阳的放射状条纹来自距离误差。这一站只显示 O、B 型星：按光度看，太阳附近的光其实主要来自红巨星，旋臂反而不显眼。' },
-    { v: 'edge', k: '4 / 7 · 翘曲', t: '银盘并不平', L: ['cep', 'ob'], x: '侧过来看，造父变星勾出的银盘在外侧向上、向下翘起，像一顶宽檐帽。这是 Gaia 时代被清楚测出的“银盘翘曲”。造父变星的周期告诉我们它的真实亮度，和看起来的亮度一比就得到距离，精度约 3%。它们极其稀少，这一站把显著度调到 ×126。' },
-    { v: 'bulge', k: '5 / 7 · 核球', t: '银心周围的老年恒星', L: ['rr'], x: 'RR 天琴变星都超过一百亿岁，是黄白色的脉动星。它们在银心周围聚成一团核球，在银盘方向被尘埃挡住了一条带。银心本身（十字处）离太阳约 8.1 千秒差距。（显著度 ×63）' },
-    { v: 'halo', k: '6 / 7 · 晕', t: '恒星晕与人马座星流', L: ['rr', 'gc'], x: '把视野拉远，顺着银河系旋转的方向看过去。老年恒星组成包裹银河的“晕”，粉色小团是球状星团。右上方那道弧是人马座星流：人马座矮星系（银盘右下方那一团，M54 是它的核心）正被银河潮汐撕碎，星星沿轨道拖出一个绕银河的大环。这一站显著度开到最大，画面变成分布图：每颗变星一样亮，不分远近。远处几个小亮点是玉夫座、天龙座等矮星系。' },
-    { v: 'mc', k: '7 / 7 · 麦哲伦云', t: '大、小麦哲伦云', L: ['mc', 'rr', 'cep'], x: '五万秒差距外，单颗恒星的视差已与零无法区分；DR4 靠自行把上千万颗成员星挑出来，按倾斜圆盘（大麦云）与平均距离（小麦云）放置。混在其中的变星由周光关系各自定距（显著度 ×63）：它们勾出大麦云的倾斜和小麦云沿视线方向的纵深。' }
+    { v: 'overview', k: '1 / 8 · 全景', t: '银河与它的邻居', L: null, x: '每个光点都是 Gaia DR4 中的一颗真实恒星，颜色是恒星本身的颜色。中央的亮斑是太阳周围几千秒差距内能逐颗测出距离的恒星，只是银河系的一角。更远处靠稀少的变星示踪：这一站把“显著度”调到 ×63，让它们勾出核球、恒星晕和右下方远处的大、小麦哲伦云。' },
+    { v: 'sun', k: '2 / 8 · 视差', t: '视差能看多远', L: POPS, x: 'Gaia 的核心本领是测视差：地球绕太阳公转时，近处恒星相对遥远背景来回摆动。DR4 能逐颗定位到约 4 千秒差距（更远处用 BP/RP 光谱推算的 GSP-Phot 距离）。星海中的暗带与空洞是星际尘埃挡住了视线。面板里的小赫罗图标出了五类恒星，点击即可单独开关。' },
+    { v: 'arms', k: '3 / 8 · 旋臂', t: '年轻大质量星标出旋臂', L: ['ob'], x: '从银河北极俯视太阳周围。蓝白色的亮星是表面温度超过一万五千度的 O、B 型星，比太阳亮数千到数十万倍，诞生不过几千万年，仍聚在一个个星协里，连成几段弧：太阳所在的猎户臂、靠银心一侧的人马臂（船底座方向）。指向太阳的放射状条纹来自距离误差。这一站只显示 O、B 型星：按光度看，太阳附近的光其实主要来自红巨星，旋臂反而不显眼。' },
+    { v: 'edge', k: '4 / 8 · 翘曲', t: '银盘并不平', L: ['cep', 'ob'], x: '侧过来看，造父变星勾出的银盘在外侧向上、向下翘起，像一顶宽檐帽。这是 Gaia 时代被清楚测出的“银盘翘曲”。造父变星的周期告诉我们它的真实亮度，和看起来的亮度一比就得到距离，精度约 3%。它们极其稀少，这一站把显著度调到 ×126。' },
+    { v: 'bulge', k: '5 / 8 · 核球', t: '银心周围的老年恒星', L: ['rr'], x: 'RR 天琴变星都超过一百亿岁，是黄白色的脉动星。它们在银心周围聚成一团核球，在银盘方向被尘埃挡住了一条带。银心本身（十字处）离太阳约 8.1 千秒差距。（显著度 ×63）' },
+    { v: 'halo', k: '6 / 8 · 晕', t: '恒星晕与人马座星流', L: ['rr', 'gc'], x: '把视野拉远，顺着银河系旋转的方向看过去。老年恒星组成包裹银河的“晕”，粉色小团是球状星团。右上方那道弧是人马座星流：人马座矮星系（银盘右下方那一团，M54 是它的核心）正被银河潮汐撕碎，星星沿轨道拖出一个绕银河的大环。这一站显著度开到最大，画面变成分布图：每颗变星一样亮，不分远近。远处几个小亮点是玉夫座、天龙座等矮星系。' },
+    { v: 'mc', k: '7 / 8 · 麦哲伦云', t: '大、小麦哲伦云', L: ['mc', 'rr', 'cep'], x: '五万秒差距外，单颗恒星的视差已与零无法区分；DR4 靠自行把上千万颗成员星挑出来，按倾斜圆盘（大麦云）与平均距离（小麦云）放置。混在其中的变星由周光关系各自定距（显著度 ×63）：它们勾出大麦云的倾斜和小麦云沿视线方向的纵深。' },
+    { v: 'sky', k: '8 / 8 · 回到太阳', t: '从太阳看出去：全天的星空', L: null, spin: true, x: '回到出发点。现在你就站在太阳的位置，页面切换到了“漫游”模式，视线缓缓扫过整个天空。Gaia 一边自转一边进动，约半年扫遍全天；DR4 汇集了 66 个月的观测，天上每个方向都有它测过的星。横贯视野的光带是从内部看到的银盘，也就是我们头顶的银河：朝银心（人马座）方向最亮，其间的暗带是尘埃。转到银盘下方能看到大、小麦哲伦云。导览到此结束：拖动环顾，W 或摇杆向前飞，按 F 或右上角按钮回到沙盘。' }
   ];
 
   // ---------------- UI ----------------
@@ -336,23 +346,32 @@
     LAYERS.forEach(function (L) { setLayer(L, !s.L || s.L.indexOf(L.id) >= 0); });
     st.method = !!s.m; st.lum = s.lum !== false; syncUI(); allocate();
     goView(s.v); markView(s.v); closePanelMobile();
+    if (!!s.spin !== $('spin').checked) { $('spin').checked = !!s.spin; $('spin').onchange(); }
   }
   function endTour() {
     if (tourIdx < 0) return; tourIdx = -1; $('capNav').hidden = true;
     LAYERS.forEach(function (L) { setLayer(L, true); }); allocate();
   }
   $('tourStart').onclick = function () { showTour(0); };
-  // ---------------- keyboard ----------------
-  // arrows / WASD: orbit (Shift: pan) · + - / Q E: zoom · 1-8: views · space: auto-rotate · [ ] or PageUp/PageDown: tour · Esc: end tour
+  // ---------------- navigation: 沙盘 (orbit around a centre) and 漫游 (fly through the stars) ----------------
+  // keyboard, both modes: F switch mode · 1-9 views · space auto-rotate · [ ] or PageUp/PageDown tour · Esc end tour
+  //   沙盘: arrows / WASD orbit (Shift: pan) · + - / Q E zoom          漫游: WASD move · Q E down / up · arrows turn · Shift fast · + - speed
+  // mouse: drag rotates (沙盘) or looks around (漫游, "grab the sky"); wheel zooms / glides; double-click centres on a point / turns to it
+  // touch: one finger rotates / looks, two fingers pinch (zoom / glide forward-back) and pan; double-tap as double-click; joystick moves in 漫游
+  // labels with a ◦ can be clicked or tapped to fly there
   var held = {};
   var MOVE = { ArrowLeft: 1, ArrowRight: 1, ArrowUp: 1, ArrowDown: 1, KeyA: 1, KeyD: 1, KeyW: 1, KeyS: 1, KeyQ: 1, KeyE: 1, Equal: 1, Minus: 1, NumpadAdd: 1, NumpadSubtract: 1 };
+  var SPEEDKEY = { Equal: 1, NumpadAdd: 1, Minus: -1, NumpadSubtract: -1 };
   function typing(e) { var t = e.target; return t.closest && (t.closest('select,textarea,dialog,input[type=range]') || (t.matches('input') && !/checkbox|radio/.test(t.type))); }
   addEventListener('keydown', function (e) {
     if (typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (MOVE[e.code]) { held[e.code] = true; held.shift = e.shiftKey; tween = null; e.preventDefault(); dirty(); return; }
+    if (nav.mode === 'fly' && SPEEDKEY[e.code]) { e.preventDefault(); speedStep(SPEEDKEY[e.code]); return; }
+    if (MOVE[e.code]) { held[e.code] = true; held.shift = e.shiftKey; tween = null; lookTween = null; e.preventDefault(); dirty(); return; }
+    if (e.key === 'Shift') { held.shift = true; return; }
     if (e.target.closest && e.target.closest('button,#hrd,a')) { if (e.key === ' ' || e.key === 'Enter') return; }
     var vk = Object.keys(V);
-    if (/^Digit[1-8]$/.test(e.code) && vk[+e.code.slice(5) - 1]) { var k = vk[+e.code.slice(5) - 1]; endTour(); goView(k); setCaptionForView(k); history.replaceState(null, '', '#' + k); }
+    if (/^Digit[1-9]$/.test(e.code) && vk[+e.code.slice(5) - 1]) { var k = vk[+e.code.slice(5) - 1]; endTour(); goView(k); setCaptionForView(k); history.replaceState(null, '', '#' + k); }
+    else if (e.code === 'KeyF') { e.preventDefault(); setMode(nav.mode === 'fly' ? 'orbit' : 'fly'); }
     else if (e.code === 'Space') { e.preventDefault(); $('spin').checked = !$('spin').checked; $('spin').onchange(); }
     else if (e.key === ']' || e.key === 'PageDown') { e.preventDefault(); showTour(tourIdx < 0 ? 0 : tourIdx + 1); }
     else if (e.key === '[' || e.key === 'PageUp') { e.preventDefault(); if (tourIdx >= 0) showTour(tourIdx - 1); }
@@ -360,13 +379,12 @@
   });
   addEventListener('keyup', function (e) { delete held[e.code]; held.shift = e.shiftKey; });
   addEventListener('blur', function () { held = {}; });
-  var kbSph = new THREE.Spherical(), kbOff = new THREE.Vector3(), kbV = new THREE.Vector3(), kbLast = 0;
-  function keyMove(now) {
-    var dt = Math.min(0.05, (now - (kbLast || now)) / 1000); kbLast = now;
+  var kbSph = new THREE.Spherical(), kbOff = new THREE.Vector3(), kbV = new THREE.Vector3();
+  function keyMove(dt) {   // 沙盘
     var h = (held.ArrowLeft || held.KeyA ? 1 : 0) - (held.ArrowRight || held.KeyD ? 1 : 0);
     var v = (held.ArrowUp || held.KeyW ? 1 : 0) - (held.ArrowDown || held.KeyS ? 1 : 0);
     var z = (held.Equal || held.NumpadAdd || held.KeyE ? 1 : 0) - (held.Minus || held.NumpadSubtract || held.KeyQ ? 1 : 0);
-    if (!h && !v && !z) { kbLast = 0; return false; }
+    if (!h && !v && !z) return false;
     kbOff.copy(camera.position).sub(controls.target);
     if (held.shift && (h || v)) {          // pan in the screen plane, speed proportional to the distance
       var r = kbOff.length() * 0.7 * dt;
@@ -383,9 +401,181 @@
     }
     return true;
   }
+
+  // ---- 漫游 ----
+  // The speed follows the scale of the place: 0.4 x the distance to the nearest landmark (Sun, Galactic centre, Magellanic Clouds,
+  // Sagittarius dwarf) per second, so one can drift among nearby stars and still cross the halo in seconds; + - doubles / halves it.
+  var nav = { mode: 'orbit', yaw: 0, pitch: 0, vel: new THREE.Vector3(), lvl: 0, joy: [0, 0], touch: matchMedia('(pointer:coarse)').matches, hudT: 0 };
+  var FOV = { orbit: 50, fly: 68 }, LANDMARKS = [], lookTween = null;
+  var vF = new THREE.Vector3(), vR = new THREE.Vector3(), vD = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+  function nearD(p) { var d = 1e9; for (var i = 0; i < LANDMARKS.length; i++) d = Math.min(d, p.distanceTo(LANDMARKS[i])); return d; }
+  function flySpeed() { return Math.min(60, Math.max(0.03, 0.4 * nearD(camera.position))) * Math.pow(2, nav.lvl); }
+  function focusR() { return Math.min(150, Math.max(0.3, 0.8 * nearD(camera.position))); }   // orbit radius when switching back to 沙盘
+  function fwd(v) { return v.set(-Math.sin(nav.yaw) * Math.cos(nav.pitch), Math.sin(nav.pitch), -Math.cos(nav.yaw) * Math.cos(nav.pitch)); }
+  function syncYawPitch() { camera.getWorldDirection(vF); nav.yaw = Math.atan2(-vF.x, -vF.z); nav.pitch = Math.asin(Math.max(-1, Math.min(1, vF.y))); }
+  function setMode(m, quiet) {
+    if (m !== nav.mode) {
+      nav.mode = m;
+      if (m === 'fly') { syncYawPitch(); nav.vel.set(0, 0, 0); controls.enabled = false; }
+      else { lookTween = null; controls.target.copy(camera.position).add(fwd(vF).multiplyScalar(focusR())); controls.enabled = true; }
+      dirty();
+    }
+    document.body.classList.toggle('fly', m === 'fly');
+    document.body.classList.toggle('touch', nav.touch);
+    Array.prototype.forEach.call(document.querySelectorAll('#modeSeg button'), function (b) { var on = b.dataset.m === m; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+    if (!quiet && tourIdx < 0) modeCaption();
+    hud(); placeJoy();
+  }
+  function modeCaption() {
+    var fly = nav.mode === 'fly', t = nav.touch;
+    $('capKicker').textContent = fly ? '漫游模式' : '沙盘模式';
+    $('capTitle').textContent = fly ? '在星海中飞行' : '围绕一个中心观察';
+    $('capText').textContent = fly
+      ? (t ? '左下角摇杆前后左右移动，单指拖动环顾四周，双指张开向前滑行、捏合后退；双击某处转向那里，点带圆圈的名称飞过去。速度随所在位置的尺度自动调整，右上角 − + 再整体减速、加速。'
+           : '拖动鼠标环顾四周；W S 前进后退，A D 左右平移，Q E 下降上升，方向键转向，按住 Shift 加速，滚轮向前滑行一段。双击某处转向那里，点带圆圈的名称飞过去。速度随所在位置的尺度（离太阳、银心、麦哲伦云的远近）自动调整，+ − 再整体加减速。按 F 回到沙盘。')
+      : (t ? '单指拖动旋转，双指开合缩放、双指拖动平移；双击某处把它设为中心并拉近，点带圆圈的名称飞过去。点右上角“漫游”可以在星海中飞行。'
+           : '拖动旋转，滚轮缩放，右键或 Shift + 拖动平移；双击某处把它设为中心并拉近，点带圆圈的名称飞过去。键盘：方向键 / WASD 旋转，Shift + 方向键平移，Q E 或 + − 缩放。按 F 或点右上角“漫游”在星海中飞行。');
+    markView(null);
+  }
+  function speedStep(d) { nav.lvl = Math.max(-5, Math.min(5, nav.lvl + d)); hud(); }
+  function hud() {
+    if (nav.mode !== 'fly') return;
+    var f = Math.pow(2, nav.lvl), v = flySpeed(), p = camera.position;
+    $('spd').textContent = '×' + (f >= 1 ? f : '1/' + (1 / f));
+    $('spd').title = '当前速度约 ' + (v < 1 ? (v * 1000).toFixed(0) + ' pc' : v.toFixed(v < 10 ? 1 : 0) + ' kpc') + ' / 秒';
+    var ds = p.distanceTo(LANDMARKS[0] || p), dc = p.length(), km = function (d) { return d < 1 ? (d * 1000).toFixed(0) + ' pc' : d.toFixed(d < 10 ? 1 : 0) + ' kpc'; };
+    $('where').textContent = '距太阳 ' + km(ds) + ' · 距银心 ' + km(dc);
+  }
+  function flyUpdate(dt, now) {
+    var act = false;
+    if (tween) { if (now - nav.hudT > 150) { nav.hudT = now; hud(); } return true; }   // a camera flight (view, label) is under way
+    if (lookTween) {
+      var u = Math.min(1, (now - lookTween.s) / 700), e = 1 - Math.pow(1 - u, 3);
+      nav.yaw = lookTween.y0 + (lookTween.y1 - lookTween.y0) * e; nav.pitch = lookTween.p0 + (lookTween.p1 - lookTween.p0) * e;
+      if (u >= 1) lookTween = null; act = true;
+    }
+    var mx = (held.KeyD ? 1 : 0) - (held.KeyA ? 1 : 0) + nav.joy[0], my = (held.KeyE ? 1 : 0) - (held.KeyQ ? 1 : 0), mz = (held.KeyW ? 1 : 0) - (held.KeyS ? 1 : 0) - nav.joy[1];
+    var ty = (held.ArrowLeft ? 1 : 0) - (held.ArrowRight ? 1 : 0), tp = (held.ArrowUp ? 1 : 0) - (held.ArrowDown ? 1 : 0);
+    var input = mx || my || mz || ty || tp || drag.n;
+    if (ty || tp) { nav.yaw += ty * 1.1 * dt; nav.pitch += tp * 0.9 * dt; act = true; }
+    if ($('spin').checked && !input && !lookTween) { nav.yaw -= 0.035 * dt; act = true; }   // a slow sweep across the sky
+    nav.pitch = Math.max(-1.55, Math.min(1.55, nav.pitch));
+    var sp = flySpeed() * (held.shift ? 4 : 1);
+    fwd(vF); vR.set(Math.cos(nav.yaw), 0, -Math.sin(nav.yaw));
+    vD.set(0, 0, 0).addScaledVector(vF, mz).addScaledVector(vR, mx).addScaledVector(UP, my);
+    if (vD.lengthSq() > 1) vD.normalize();
+    nav.vel.lerp(vD.multiplyScalar(sp), 1 - Math.exp(-dt * 5));
+    if (nav.vel.lengthSq() < sp * sp * 1e-6) nav.vel.set(0, 0, 0); else { camera.position.addScaledVector(nav.vel, dt); act = true; }
+    camera.rotation.set(nav.pitch, nav.yaw, 0, 'YXZ');
+    controls.target.copy(camera.position).addScaledVector(vF, focusR());
+    if (act && now - nav.hudT > 150) { nav.hudT = now; hud(); }
+    return act || !!input;
+  }
+  function glide(k) { nav.vel.addScaledVector(fwd(vF), flySpeed() * k); tween = null; dirty(); }   // a push that coasts to a stop
+
+  // ---- pointer gestures ----
+  var drag = { p: {}, n: 0, d0: 0, tap: null };
+  var ray = new THREE.Vector3();
+  function rayAt(x, y) { return ray.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1, 0.5).unproject(camera).sub(camera.position).normalize(); }
+  function pinchD() { var k = Object.keys(drag.p), a = drag.p[k[0]], b = drag.p[k[1]]; return Math.hypot(a.x - b.x, a.y - b.y); }
+  canvas.addEventListener('pointerdown', function (e) {
+    if (e.pointerType === 'touch' && !nav.touch) { nav.touch = true; document.body.classList.add('touch'); placeJoy(); }
+    if (e.pointerType !== 'mouse') drag.t0 = { x: e.clientX, y: e.clientY, s: performance.now() };
+    if (nav.mode !== 'fly') return;
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    drag.p[e.pointerId] = { x: e.clientX, y: e.clientY }; drag.n = Object.keys(drag.p).length;
+    if (drag.n === 2) drag.d0 = pinchD();
+    tween = null; lookTween = null; dirty();
+  });
+  canvas.addEventListener('pointermove', function (e) {
+    var q = drag.p[e.pointerId]; if (!q || nav.mode !== 'fly') return;
+    if (drag.n === 1) {
+      var k = camera.fov * D2R / innerHeight;   // grab the sky: the point under the finger stays under it
+      nav.yaw += (e.clientX - q.x) * k; nav.pitch += (e.clientY - q.y) * k;
+    }
+    q.x = e.clientX; q.y = e.clientY;
+    if (drag.n === 2) { var d = pinchD(); if (drag.d0 > 0 && d > 0) glide(Math.log(d / drag.d0) * 10); drag.d0 = d; }
+    dirty();
+  });
+  function up(e) {
+    if (drag.t0 && e.pointerType !== 'mouse') {   // double tap (touch / pen): the same as a double click
+      var t = drag.t0, now = performance.now();
+      if (now - t.s < 300 && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 12) {
+        if (drag.tap && now - drag.tap.s < 350 && Math.hypot(e.clientX - drag.tap.x, e.clientY - drag.tap.y) < 40) { drag.tap = null; drag.lastDbl = now; focusAt(e.clientX, e.clientY); }
+        else drag.tap = { x: e.clientX, y: e.clientY, s: now };
+      }
+      drag.t0 = null;
+    }
+    if (drag.p[e.pointerId]) { delete drag.p[e.pointerId]; drag.n = Object.keys(drag.p).length; if (drag.n === 2) drag.d0 = pinchD(); }
+  }
+  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('dblclick', function (e) { if (performance.now() - (drag.lastDbl || 0) > 800) focusAt(e.clientX, e.clientY); });
+  canvas.addEventListener('wheel', function (e) {
+    if (nav.mode !== 'fly') return;
+    e.preventDefault();
+    var dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+    glide(-Math.max(-300, Math.min(300, dy)) / 100 * 1.6);
+  }, { passive: false });
+  // double click / tap: 沙盘 -> that point (at the current depth) becomes the centre and the camera moves in; 漫游 -> turn to it
+  function focusAt(x, y) {
+    rayAt(x, y);
+    if (nav.mode === 'fly') {
+      var y1 = Math.atan2(-ray.x, -ray.z), dy = y1 - nav.yaw; dy -= Math.round(dy / (2 * Math.PI)) * 2 * Math.PI;
+      lookTween = { s: performance.now(), y0: nav.yaw, p0: nav.pitch, y1: nav.yaw + dy, p1: Math.asin(Math.max(-1, Math.min(1, ray.y))) };
+    } else {
+      var D = pickDepth(ray, 9) || camera.position.distanceTo(controls.target), t1 = camera.position.clone().addScaledVector(ray, D);
+      tween = { t0: controls.target.clone(), c0: camera.position.clone(), t1: t1, c1: t1.clone().addScaledVector(ray, -Math.max(controls.minDistance, D * 0.55)), s: performance.now(), d: 900 };
+    }
+    dirty();
+  }
+  // depth of what lies under the cursor: the median distance of the drawn stars within `rpx` pixels of the ray
+  // (median, so a click on a galaxy finds the galaxy and not a foreground star); 0 if there are none
+  function pickDepth(dir, rpx) {
+    var tan = rpx * 2 * Math.tan(camera.fov * D2R / 2) / innerHeight, t2 = tan * tan, c = camera.position, ds = [];
+    PARTS.forEach(function (P) {
+      if (!P.L.on || !active(P) || !P.drawn) return;
+      var lo = P.lo, hi = P.hi, acc = 0;
+      P.chunks.forEach(function (ch, i) {
+        if (!ch || !ch.visible) return;
+        var a = ch.geometry.attributes.position.array, n = Math.min(ch.geometry.drawRange.count, a.length / 3);
+        for (var k = 0; k < n; k++) {
+          var x = lo[0] + (a[k * 3] / 32767 * 0.5 + 0.5) * (hi[0] - lo[0]) - c.x, y = lo[1] + (a[k * 3 + 1] / 32767 * 0.5 + 0.5) * (hi[1] - lo[1]) - c.y,
+            z = lo[2] + (a[k * 3 + 2] / 32767 * 0.5 + 0.5) * (hi[2] - lo[2]) - c.z, al = x * dir.x + y * dir.y + z * dir.z;
+          if (al > 0.003 && x * x + y * y + z * z - al * al < t2 * al * al) ds.push(al);
+        }
+      });
+    });
+    if (ds.length < 3) return 0;
+    ds.sort(function (a, b) { return a - b; });
+    return ds[ds.length >> 1];
+  }
+  // click a label: fly to it, ending `R` kpc from it (or closer, if already closer) on the side we come from
+  function goTo(p, R) {
+    var dir = camera.position.clone().sub(p), d = dir.length();
+    if (d < 1e-3) dir.copy(fwd(vF)).negate(); dir.normalize();
+    var r1 = Math.max(0.05, Math.min(d, R));
+    tween = { t0: controls.target.clone(), c0: camera.position.clone(), t1: p.clone(), c1: p.clone().addScaledVector(dir, r1), s: performance.now(), d: 2000 };
+    lookTween = null; nav.vel.set(0, 0, 0); markView(null); dirty();
+  }
+  // joystick (touch, 漫游): drag the knob; the deflection sets the direction and the fraction of the speed
+  var joy = $('joy'), joyId = null;
+  function joyAt(e) {
+    var r = joy.getBoundingClientRect(), R = r.width / 2, x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R, l = Math.hypot(x, y);
+    if (l > 1) { x /= l; y /= l; }
+    nav.joy = [x, y]; joy.firstChild.style.transform = 'translate(' + (x * R * 0.6).toFixed(1) + 'px,' + (y * R * 0.6).toFixed(1) + 'px)'; dirty();
+  }
+  joy.addEventListener('pointerdown', function (e) { e.preventDefault(); joyId = e.pointerId; try { joy.setPointerCapture(e.pointerId); } catch (_) {} tween = null; joyAt(e); });
+  joy.addEventListener('pointermove', function (e) { if (e.pointerId === joyId) joyAt(e); });
+  function joyUp(e) { if (e.pointerId !== joyId) return; joyId = null; nav.joy = [0, 0]; joy.firstChild.style.transform = ''; }
+  joy.addEventListener('pointerup', joyUp); joy.addEventListener('pointercancel', joyUp);
+  function placeJoy() { joy.style.bottom = ($('caption').offsetHeight + 28) + 'px'; }
+  if (window.ResizeObserver) new ResizeObserver(placeJoy).observe($('caption'));   // keep the joystick above the caption
+  Array.prototype.forEach.call(document.querySelectorAll('#modeSeg button'), function (b) { b.onclick = function () { setMode(b.dataset.m); }; });
+  $('spdUp').onclick = function () { speedStep(1); };
+  $('spdDn').onclick = function () { speedStep(-1); };
   $('tourNext').onclick = function () { showTour(tourIdx + 1); };
   $('tourPrev').onclick = function () { showTour(tourIdx - 1); };
-  $('tourExit').onclick = function () { endTour(); $('capKicker').textContent = '自由浏览'; $('capTitle').textContent = '拖动旋转，滚轮或双指缩放'; $('capText').textContent = '右侧面板可切换图层与视角；“数据与方法”说明每一层距离的来源。'; };
+  $('tourExit').onclick = function () { endTour(); modeCaption(); };
 
   // panel: bottom sheet on phones (open / closed), side panel on desktop (shown / collapsed)
   var mobileQ = matchMedia('(max-width:760px)');
@@ -404,8 +594,21 @@
   };
   $('aboutBtn').onclick = function () { $('about').showModal(); };
   $('infoBtn').onclick = function () { var on = document.body.classList.toggle('verbose'); this.setAttribute('aria-pressed', String(on)); };
-  $('model').onchange = function () { if (!modelGroup) makeModel(); modelGroup.visible = this.checked; labels.forEach(function (l) { if (l.el.classList.contains('model')) l.el.style.display = modelGroup.visible ? '' : 'none'; }); dirty(); };
-  $('rings').onchange = function () { ringGroup.visible = this.checked; labels.forEach(function (l) { if (l.el.classList.contains('ring')) l.el.style.display = ringGroup.visible ? '' : 'none'; }); dirty(); };
+  // flat overlays in the Galactic plane (reference rings, disc sketch) collapse into a line when seen edge-on from inside the disc,
+  // so they are hidden while flying close to the plane
+  var edgeOn = false;
+  function overlays() {
+    if (!modelGroup && $('model').checked) makeModel();
+    ringGroup.visible = $('rings').checked && !edgeOn;
+    if (modelGroup) modelGroup.visible = $('model').checked && !edgeOn;
+    labels.forEach(function (l) {
+      if (l.el.classList.contains('ring')) l.el.style.display = ringGroup.visible ? '' : 'none';
+      if (l.el.classList.contains('model')) l.el.style.display = modelGroup && modelGroup.visible ? '' : 'none';
+    });
+    dirty();
+  }
+  $('model').onchange = overlays;
+  $('rings').onchange = overlays;
   $('sys').onchange = function () { st.sys = this.checked; allocate(); };
   $('lbls').onchange = function () { labelsEl.style.display = this.checked ? '' : 'none'; dirty(); };
   $('spin').onchange = function () { controls.autoRotate = this.checked; controls.autoRotateSpeed = 0.35; dirty(); };
@@ -555,8 +758,8 @@
   function look(v) { st.sig = v.s || 0; $('exposure').value = v.ex || 0; syncUI(); applyGains(); }
   function goView(k) {
     var v = V[k]; if (!v) return;
-    look(v);
-    var t1 = new THREE.Vector3().fromArray(v.t), c1 = t1.clone().add(new THREE.Vector3().fromArray(v.c).multiplyScalar(fitK()));
+    look(v); setMode(v.fly ? 'fly' : 'orbit', true); lookTween = null; nav.vel.set(0, 0, 0);
+    var t1 = new THREE.Vector3().fromArray(v.t), c1 = t1.clone().add(new THREE.Vector3().fromArray(v.c).multiplyScalar(v.fly ? 1 : fitK()));
     tween = { t0: controls.target.clone(), c0: camera.position.clone(), t1: t1, c1: c1, s: performance.now(), d: 2200 };
     dirty();
   }
@@ -571,6 +774,7 @@
     var dir = d0.lerp(d1, e); if (dir.lengthSq() < 1e-6) dir.set(0, 1, 0); dir.normalize();
     var r = Math.exp(Math.log(r0) + (Math.log(r1) - Math.log(r0)) * e);
     controls.target.copy(tg); camera.position.copy(tg).add(dir.multiplyScalar(r));
+    if (nav.mode === 'fly') { camera.lookAt(controls.target); syncYawPitch(); }
     if (u >= 1) tween = null;
     return true;
   }
@@ -583,26 +787,39 @@
   function resize() {
     var w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
     if (rt) rt.setSize(Math.round(w * DPR), Math.round(h * DPR));
-    var px = h * DPR / (2 * Math.tan(camera.fov * Math.PI / 360));
-    PARTS.forEach(function (P) { var u = P.mat.uniforms; u.uPx.value = px; u.uMinPx.value = (P.L.minPx || 1.35) * DPR; u.uMaxPx.value = P.L.maxPx * DPR; });
+    setPx(); placeJoy();
+  }
+  function setPx() {   // pixels per unit of (size / depth): depends on the window height and the field of view
+    var px = innerHeight * DPR / (2 * Math.tan(camera.fov * Math.PI / 360));
+    // when flying (wide field), nearby stars become smaller, sharper dots: a starry sky rather than a blizzard of discs
+    var f = Math.min(1, Math.max(0, (camera.fov - FOV.orbit) / (FOV.fly - FOV.orbit))), mx = 1 - 0.55 * f;
+    PARTS.forEach(function (P) { var u = P.mat.uniforms; u.uPx.value = px; u.uMinPx.value = (P.L.minPx || 1.35) * DPR; u.uMaxPx.value = Math.max(u.uMinPx.value, P.L.maxPx * DPR * mx); });
     dirty();
   }
   addEventListener('resize', resize);
   function placeLabels() {
     if (labelsEl.style.display === 'none') return;
-    var w = innerWidth, h = innerHeight, dist = camera.position.distanceTo(controls.target);
+    var w = innerWidth, h = innerHeight, fly = nav.mode === 'fly', dist = camera.position.distanceTo(controls.target);
     for (var i = 0; i < labels.length; i++) {
-      var l = labels[i]; tmp.copy(l.p).project(camera);
-      var on = tmp.z < 1 && tmp.z > -1 && Math.abs(tmp.x) < 1.05 && Math.abs(tmp.y) < 1.05 && dist >= l.near && dist <= l.far;
+      // 沙盘: near / far bound the zoom distance; 漫游: only far, measured to the label itself
+      var l = labels[i], dl = fly ? camera.position.distanceTo(l.p) : dist; tmp.copy(l.p).project(camera);
+      var on = tmp.z < 1 && tmp.z > -1 && Math.abs(tmp.x) < 1.05 && Math.abs(tmp.y) < 1.05 && (fly ? dl > 0.02 : dl >= l.near) && dl <= l.far;
       if (on) { l.el.style.transform = 'translate(' + ((tmp.x + 1) / 2 * w).toFixed(1) + 'px,' + ((1 - tmp.y) / 2 * h).toFixed(1) + 'px) translateY(-50%)'; }
-      if (on !== l.vis) { l.el.style.opacity = on ? 1 : 0; l.vis = on; }
+      if (on !== l.vis) { l.el.style.opacity = on ? 1 : 0; l.el.style.pointerEvents = on && l.go ? 'auto' : 'none'; l.vis = on; }
     }
   }
+  var lastT = 0;
   function frame(now) {
     requestAnimationFrame(frame);
-    var moving = stepTween(now) | keyMove(now);
-    var ch = controls.update();
-    if (!(needs || moving || ch || controls.autoRotate)) return;
+    var dt = Math.min(0.05, (now - (lastT || now)) / 1000); lastT = now;
+    var moving = stepTween(now), ch;
+    if (nav.mode === 'fly') ch = flyUpdate(dt, now);
+    else { moving = keyMove(dt) || moving; ch = controls.update() || controls.autoRotate; }
+    var f = FOV[nav.mode];   // the field of view eases between the modes (wider when flying)
+    if (Math.abs(camera.fov - f) > 0.02) { camera.fov += (f - camera.fov) * (1 - Math.exp(-dt * 5)); camera.updateProjectionMatrix(); setPx(); moving = true; }
+    var eo = nav.mode === 'fly' && Math.abs(camera.position.y) < 0.6;
+    if (eo !== edgeOn) { edgeOn = eo; overlays(); }
+    if (!(needs || moving || ch)) return;
     needs = false;
     if (rt) { renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 1); renderer.clear(); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(post, postCam); }
     else renderer.render(scene, camera);
@@ -626,27 +843,34 @@
     var sw_ = 0, sl_ = 0; PARTS.forEach(function (P) { if (POPS.indexOf(P.L.id) >= 0) { sw_ += P.w * P.count; sl_ += P.w * P.count * P.lmean; } });
     LREF = sw_ ? sl_ / sw_ : 1;
     defineViews(M); buildUI(M); syncUI();
-    addLabel('太阳', M.sun, 'sun', 0, 400);
-    addLabel('银心 · 人马座 A*', [0, 0, 0], 'big', 2, 400);
-    addLabel('大麦哲伦云', M.places.lmc, 'big', 8, 1000);
+    var sgr = (M.gc_catalogue || []).filter(function (g) { return g[0] === 'NGC_6715'; })[0];
+    LANDMARKS = [M.sun, [0, 0, 0], M.places.lmc, M.places.smc].concat(sgr ? [sgr.slice(1)] : []).map(function (a) { return new THREE.Vector3().fromArray(a); });
+    addLabel('太阳', M.sun, 'sun', 0, 400, 3.4);
+    addLabel('银心 · 人马座 A*', [0, 0, 0], 'big', 2, 400, 6);
+    addLabel('大麦哲伦云', M.places.lmc, 'big', 8, 1000, 22);
     addLabel('人马座星流', [36, 38, 6], '', 40, 1000);
     var DW = { Sculptor: '玉夫座矮星系', Fornax: '天炉座矮星系', Draco: '天龙座矮星系', 'Ursa Minor': '小熊座矮星系', Carina: '船底座矮星系', Sextans: '六分仪座矮星系', 'Bootes I': '牧夫座矮星系 I' };
-    (M.dwarfs || []).forEach(function (d) { if (DW[d[0]] && d[4] >= 50) addLabel(DW[d[0]], [d[1], d[2], d[3]], '', 30, 1000); });
-    addLabel('小麦哲伦云', M.places.smc, 'big', 8, 1000);
-    addLabel('猎户座星协', M.places.orion, '', 0, 9);
-    addLabel('船底座星云', M.places.carina, '', 0, 14);
-    addLabel('天鹅座 OB 星协', M.places.cygnus, '', 0, 14);
-    addLabel('天蝎–半人马星协', M.places.scocen, '', 0, 4);
-    (M.gc_catalogue || []).forEach(function (g) { if (GC_NAMES[g[0]]) addLabel(GC_NAMES[g[0]], [g[1], g[2], g[3]], '', 3, 75); });
+    (M.dwarfs || []).forEach(function (d) { if (DW[d[0]] && d[4] >= 50) addLabel(DW[d[0]], [d[1], d[2], d[3]], '', 30, 1000, 6); });
+    addLabel('小麦哲伦云', M.places.smc, 'big', 8, 1000, 14);
+    addLabel('猎户座星协', M.places.orion, '', 0, 9, 0.6);
+    addLabel('船底座星云', M.places.carina, '', 0, 14, 0.8);
+    addLabel('天鹅座 OB 星协', M.places.cygnus, '', 0, 14, 0.8);
+    addLabel('天蝎–半人马星协', M.places.scocen, '', 0, 4, 0.3);
+    addLabel('昴星团', [-8.243, -0.033, -0.029], '', 0, 4, 0.12);   // M45: 136 pc, l = 166.6 deg, b = -23.5 deg
+    (M.gc_catalogue || []).forEach(function (g) { if (GC_NAMES[g[0]]) addLabel(GC_NAMES[g[0]], [g[1], g[2], g[3]], '', 3, 75, 0.25); });
     [8.122, 16, 30].forEach(function (R) { addLabel(R === 8.122 ? '太阳轨道 8.1 kpc' : R + ' kpc', [-R * Math.cos(0.5), 0, R * Math.sin(0.5)], 'ring', 5, 500); });
-    resize(); allocate();
+    setMode('orbit', true); resize(); allocate();
     var start = (location.hash || '').slice(1);
-    if (V[start]) { var v = V[start]; controls.target.fromArray(v.t); camera.position.fromArray(v.t).add(new THREE.Vector3().fromArray(v.c).multiplyScalar(fitK())); look(v); setCaptionForView(start); }
+    if (V[start]) {
+      var v = V[start]; controls.target.fromArray(v.t); camera.position.fromArray(v.t).add(new THREE.Vector3().fromArray(v.c).multiplyScalar(v.fly ? 1 : fitK()));
+      camera.lookAt(controls.target); look(v); setCaptionForView(start);
+      if (v.fly) { camera.fov = FOV.fly; camera.updateProjectionMatrix(); setPx(); setMode('fly', true); }
+    }
     else {
       controls.target.fromArray(V.overview.t); camera.position.fromArray(V.overview.t).add(new THREE.Vector3().fromArray(sph(260, 70, 230)));
       goView('overview'); markView('overview');
       $('capKicker').textContent = 'Gaia DR4'; $('capTitle').textContent = '银河与它的邻居';
-      $('capText').textContent = '每个光点都是 Gaia DR4 中的一颗真实恒星，按真实的星数、光度与颜色显示。稀少的变星是远处结构的示踪者，开场把“显著度”调到 ×63 让它们显形（面板里可调回 ×1 的真实比例）。拖动旋转、滚轮或双指缩放；点“开始导览”看七个看点。';
+      $('capText').textContent = '每个光点都是 Gaia DR4 中的一颗真实恒星，按真实的星数、光度与颜色显示。稀少的变星是远处结构的示踪者，开场把“显著度”调到 ×63 让它们显形（面板里可调回 ×1 的真实比例）。拖动旋转、滚轮或双指缩放；点“开始导览”看八个看点。';
     }
     requestAnimationFrame(frame);
   }).catch(function (e) { console.error(e); $('capTitle').textContent = '数据载入失败'; $('capText').textContent = String(e); });

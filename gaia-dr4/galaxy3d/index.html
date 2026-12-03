@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>盖亚 DR4 · 三维银河</title>
 <meta name="description" content="用 Gaia DR4 的视差、造父变星与 RR 天琴变星的周光关系，把数百万颗恒星放回银河系与大小麦哲伦云的三维空间。">
-<link rel="stylesheet" href="style.css?v=20261203f">
+<link rel="stylesheet" href="style.css?v=20261203g">
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -27,6 +27,14 @@
     <button id="tourPrev" aria-label="上一站" title="上一站（[ 键）">‹</button><span id="tourStep"></span><button id="tourNext" aria-label="下一站" title="下一站（] 键）">›</button><button id="tourExit">结束导览</button>
   </div>
 </section>
+
+<div id="nav">
+  <div class="seg" id="modeSeg" role="group" aria-label="移动方式">
+    <button data-m="orbit" class="on" aria-pressed="true" title="沙盘：围绕一个中心旋转、缩放（F 键切换）">◎ 沙盘</button><button data-m="fly" aria-pressed="false" title="漫游：在星海中飞行（F 键切换）">➤ 漫游</button>
+  </div>
+  <div id="flyHud"><button id="spdDn" aria-label="减速" title="减速（− 键）">−</button><span id="spd" aria-live="polite">×1</span><button id="spdUp" aria-label="加速" title="加速（+ 键）">+</button><span id="where"></span></div>
+</div>
+<div id="joy" aria-hidden="true"><i></i></div>
 
 <button id="panelToggle" aria-expanded="false" aria-controls="panel">图层与视角</button>
 <aside id="panel">
@@ -63,7 +71,7 @@
     <label class="row chk"><input id="spin" type="checkbox"> 自动旋转</label>
   </div>
   <div class="sec foot"><button id="aboutBtn" class="linkish">数据与方法 →</button>
-    <p class="hint kbd">键盘：方向键 / WASD 旋转，Shift + 方向键平移，+ − 或 Q E 缩放，1–8 切换视角，空格自动旋转，[ ] 导览翻页，Esc 结束导览。</p></div>
+    <p class="hint kbd">F 切换沙盘 / 漫游。沙盘：方向键 / WASD 旋转，Shift + 方向键平移，+ − 或 Q E 缩放。漫游：WASD 移动，Q E 下降上升，方向键转向，Shift 加速，+ − 调速度。1–9 切换视角，空格自动旋转，[ ] 导览翻页，Esc 结束导览。双击设中心（漫游中为转向），点带圆圈的名称飞过去。</p></div>
 </aside>
 
 <div id="progress"><i></i></div>
@@ -110,7 +118,14 @@
   <h3>银盘结构示意</h3>
   <p>面板里的“银盘结构示意”是一张<b>推算的示意图</b>，不是 Gaia 数据：我们身在银盘里，看不到银河系的全貌，所以星点集中在太阳周围，容易让人误以为太阳在中心。示意图画出指数盘（标长 2.6 kpc）、长约 10 kpc、与日心–银心连线成 27° 的银棒，以及 Reid et al. (2019) 用大质量恒星形成区脉泽的三角视差拟合的六条旋臂（对数螺线）；有脉泽测量的一段画得稍实，其余是沿同一螺线向两端的外推（只画在离银心 3–16 kpc 之间），所以银心另一侧也是完整的旋臂，但那里基本没有测量。</p>
   <h3>操作</h3>
-  <p>鼠标或手指拖动旋转、滚轮或双指缩放、右键或双指拖动平移。键盘：方向键 / WASD 旋转，Shift + 方向键平移，+ − 或 Q E 缩放，1–8 切换八个视角，空格开关自动旋转，[ ] 或 PageUp / PageDown 导览翻页，Esc 结束导览。</p>
+  <p>页面有两种移动方式，用右上角的按钮或 F 键切换。</p>
+  <table>
+    <tr><th></th><th>沙盘：围绕一个中心观察</th><th>漫游：在星海中飞行</th></tr>
+    <tr><td>鼠标</td><td>拖动旋转，滚轮缩放，右键或 Shift + 拖动平移；双击某处把它设为中心并拉近</td><td>拖动环顾四周（像抓着天空转动），滚轮向前或向后滑行一段；双击某处转向那里</td></tr>
+    <tr><td>键盘</td><td>方向键 / WASD 旋转，Shift + 方向键平移，+ − 或 Q E 缩放</td><td>W S 前进后退，A D 左右平移，Q E 下降上升，方向键转向，按住 Shift 四倍速，+ − 调整速度档</td></tr>
+    <tr><td>触屏</td><td>单指拖动旋转，双指开合缩放、双指拖动平移；双击设为中心</td><td>左下角摇杆移动，单指拖动环顾，双指张开向前、捏合后退；双击转向</td></tr>
+  </table>
+  <p>漫游的速度随所在位置的尺度自动变化：每秒约为到最近一个“地标”（太阳、银心、大小麦哲伦云、人马座矮星系）距离的 0.4 倍，所以在太阳附近能慢慢穿过星协，飞到晕里又能几秒钟跨越几十千秒差距；速度档在此基础上加倍或减半。从漫游切回沙盘时，以视线前方的一点为新的中心。两种模式下点击带圆圈的名称标注都会飞过去。数字键 1–9 切换九个视角，空格开关自动旋转（漫游时视线缓缓扫过天空），[ ] 或 PageUp / PageDown 导览翻页，Esc 结束导览。</p>
   <h3>坐标系</h3>
   <p>银心坐标系采用 astropy 默认参数：太阳到银心 8.122 kpc（GRAVITY 2018），太阳高出银盘 20.8 pc。参考圈画在银盘平面上，以银心为圆心。</p>
   <p class="credit">数据：ESA / Gaia / DPAC，Gaia Data Release 4；球状星团星表：H. Baumgardt &amp; E. Vasiliev；球状星团红化：W. E. Harris (2010)。查询与构建脚本见仓库 <code>gaia-dr4/galaxy3d/scripts/</code>。</p>
@@ -119,6 +134,6 @@
 <noscript><p class="nojs">本页需要 JavaScript 与 WebGL。</p></noscript>
 <script src="vendor/three.min.js?v=0.147.0"></script>
 <script src="vendor/OrbitControls.js?v=0.147.0"></script>
-<script src="app.js?v=20261203f"></script>
+<script src="app.js?v=20261203g"></script>
 </body>
 </html>

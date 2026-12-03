@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>盖亚 DR4 · 三维银河</title>
 <meta name="description" content="用 Gaia DR4 的视差、造父变星与 RR 天琴变星的周光关系，把数百万颗恒星放回银河系与大小麦哲伦云的三维空间。">
-<link rel="stylesheet" href="style.css?v=20261203c">
+<link rel="stylesheet" href="style.css?v=20261203d">
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -15,9 +15,11 @@
   <a class="back" href="../">← Gaia DR4 专题</a>
   <h1>三维银河</h1>
   <p class="sub">Gaia DR4 · <span id="nshown">—</span> 颗恒星的三维位置</p>
+  <p class="sub load" id="loadInfo" aria-live="polite"></p>
 </header>
 
 <section id="caption" aria-live="polite">
+  <button id="capMin" aria-label="收起说明" aria-expanded="true">–</button>
   <div class="cap-k" id="capKicker">导览</div>
   <h2 id="capTitle">正在载入数据…</h2>
   <p id="capText">星点按随机顺序分块传输，先到的部分就是一份均匀的子样本，画面会逐渐变密。</p>
@@ -28,13 +30,15 @@
 
 <button id="panelToggle" aria-expanded="false" aria-controls="panel">图层与视角</button>
 <aside id="panel">
+  <div class="ptop"><span>图层与视角</span><button id="panelClose" aria-label="收起面板" title="收起面板">✕</button></div>
   <div class="sec">
     <h3>视角</h3>
     <div class="views" id="views"></div>
     <button class="tour" id="tourStart">▶ 开始导览</button>
   </div>
   <div class="sec">
-    <h3>图层 <span class="hint">每层的距离来自不同的测量方法；各层互不重复</span></h3>
+    <h3>图层 <span class="hint">普通恒星按在赫罗图上的位置分五类（点击图中区域开关）；各层互不重复，每层注明距离来自哪种测量</span></h3>
+    <div class="hrd" id="hrd"></div>
     <ul id="layers"></ul>
   </div>
   <div class="sec">
@@ -43,7 +47,7 @@
       <div class="seg" id="segW" role="group" aria-label="亮度依据"><button data-v="lum" class="on">按光度</button><button data-v="count">按星数</button></div></div>
     <div class="ctl"><span>着色</span>
       <div class="seg" id="segC" role="group" aria-label="着色方式"><button data-v="true" class="on">真实颜色</button><button data-v="method">按测距方法</button></div></div>
-    <label class="row">示踪星放大 <span class="rng"><input id="boost" type="range" min="0" max="3" step="0.05" value="0"><output id="boostVal">×1</output></span></label>
+    <label class="row">显著度 <span class="rng"><input id="sig" type="range" min="0" max="1" step="0.01" value="0"><output id="sigVal">×1</output></span></label>
     <p class="hint" id="modeHint"></p>
     <label class="row">星点数量
       <select id="budget">
@@ -66,18 +70,19 @@
   <p>所有星点都来自 2026 年 12 月 2 日发布的 Gaia DR4（ESA 档案库 <code>gaiadr4</code>）。Gaia 本身只测量方向、视差、自行与亮度；要把恒星放进三维空间，还需要距离。视差在几千秒差距外就太小，所以本页<strong>按测距方法分层</strong>，每层如实注明距离来源。各层<strong>互不重复</strong>：同一颗星只出现在一层里。</p>
   <table>
     <tr><th>图层</th><th>选取</th><th>距离</th><th>每点代表</th></tr>
-    <tr><td>太阳邻域恒星</td><td><code>random_index</code> &lt; 3000 万（全表 20 亿颗中 1.5% 的均匀随机样本）中，零点改正后视差信噪比 &gt; 10、RUWE &lt; 1.4 的星</td><td>1 / 视差</td><td>约 67 颗</td></tr>
-    <tr><td>银盘恒星</td><td><code>random_index</code> &lt; 600 万（0.3%）中其余的星</td><td>GSP-Phot 距离（≤ 4 kpc），否则视差信噪比 &gt; 5 的视差距离</td><td>约 333 颗</td></tr>
-    <tr><td>年轻大质量星</td><td>GSP-Phot 有效温度 &gt; 15 000 K，零点改正后视差信噪比 &gt; 10，RUWE &lt; 1.4</td><td>1 / 视差</td><td>1 颗（全部收录）</td></tr>
+    <tr><td>普通恒星（O、B 型星 / A–K 主序星 / M 矮星 / 红巨星 / 白矮星）</td><td>① <code>random_index</code> &lt; 3000 万（全表 20 亿颗中 1.5% 的均匀随机样本）中零点改正后视差信噪比 &gt; 10、RUWE &lt; 1.4 的星；② <code>random_index</code> &lt; 600 万（0.3%）中其余的星；③ GSP-Phot 有效温度 &gt; 15 000 K、视差信噪比 &gt; 10 的热星全部收录。再按消光改正后的颜色与绝对星等在赫罗图上分类（见下）</td><td>① 1 / 视差；② GSP-Phot 距离（≤ 4 kpc），否则视差信噪比 &gt; 5 的视差距离；③ 1 / 视差</td><td>① 约 67 颗；② 约 333 颗；③ 1 颗</td></tr>
     <tr><td>经典造父变星</td><td><code>vari_cepheid</code> 中的 DCEP（基频、第一泛音、多模）</td><td>周光关系</td><td>1 颗</td></tr>
     <tr><td>RR 天琴变星等</td><td><code>vari_rrlyrae</code> 全部，及 II 型、反常造父变星</td><td>周光关系</td><td>1 颗</td></tr>
     <tr><td>麦哲伦云成员</td><td><code>lmc_smc_members</code> 成员概率 &gt; 0.9，按 <code>random_index</code> &lt; 4000 万（2%）均匀抽样</td><td>几何模型</td><td>约 50 颗</td></tr>
     <tr><td>球状星团成员</td><td>149 个星团，每个在约 15 pc 半径内按星团自行与视差筛选，随机取至多 3000 颗；另有 15 个核球星团藏在 E(B−V) &gt; 1.5 的尘埃后，Gaia 筛出的“成员”多为前景星，未收录</td><td>星团整体距离</td><td>1 颗；成员更多的星团按真实成员数加权光度</td></tr>
   </table>
+  <h3>赫罗图分类</h3>
+  <p>普通恒星按 (<i>G</i><sub>BP</sub> − <i>G</i><sub>RP</sub>)<sub>0</sub> 与 <i>M</i><sub>G</sub> 分成五类，界线以 Pecaut &amp; Mamajek 的主序为参照：比同色主序亮 2.5 等以上、颜色红于 0.6 的为<b>红巨星</b>；蓝于 −0.05 的为 <b>O、B 型星</b>；红于 1.8 的主序星为 <b>M 矮星</b>；主序下方远处为<b>白矮星与热亚矮星</b>；其余为 <b>A–K 型主序星</b>（含亚巨星）。面板中的小赫罗图就是 1.5% 样本中视差精确的星，彩色区域即分类边界。</p>
+  <p>分类依赖距离与消光：GSP-Phot 距离偏差或消光估计误差会把星推到相邻的类里（例如远处被低估消光的 A 型星可能显得像 O、B 型星，红化严重的矮星可能落进巨星区），视差信噪比只有 5–10 的星尤其如此。白矮星只从视差信噪比 &gt; 10 的样本里取，因为在主序下方，低信噪比视差多半是被高估了的。</p>
   <h3>亮度与颜色</h3>
   <p><strong>按光度</strong>：每个点的亮度 = 它代表的星数 × 这颗星的光度（由消光改正后的绝对星等换算），远处的点按距离平方变暗，就像用相机看。O 型星比 M 型矮星亮约一百万倍，所以星系的光主要来自少数明亮的星。<strong>按星数</strong>：只按每点代表的星数决定亮度，看的是恒星在哪里最多。</p>
   <p><strong>颜色</strong>是扣除星际红化后的本征颜色 (<i>G</i><sub>BP</sub> − <i>G</i><sub>RP</sub>)<sub>0</sub>，与赫罗图用同一色标：红化 E(BP−RP) 取自 DR4 的天体物理参数；变星的本征颜色由周期–颜色关系给出（用低红化的高银纬变星和大麦云造父变星标定）；麦哲伦云取平均红化 0.12 / 0.06；球状星团取 Harris (2010) 星表的 E(B−V)。消光取 <i>A</i><sub>G</sub> = 1.90 E(BP−RP)。</p>
-  <p><strong>示踪星放大</strong>：造父变星和 RR 天琴变星极其稀少（每几千颗恒星里才有一颗），按真实比例几乎看不见，但它们是测量远处距离的“标准烛光”。放大滑块把它们统一调亮，银河系与麦哲伦云里的变星一视同仁；×1 即真实比例。</p>
+  <p><strong>显著度</strong>：造父变星和 RR 天琴变星极其稀少（每几千颗恒星里才有一颗），按真实比例几乎看不见，但它们是测量远处距离的“标准烛光”。显著度滑块从 ×1（真实比例）到 ×1000：变星放大这么多倍，球状星团成员放大它的 0.8 次方倍（并始终加亮 5 倍、画成加大的粉色点，便于辨认），普通恒星逐渐调暗（最暗到 10%）；过了大约三分之一，还会逐步抵消“越远越暗”的距离平方衰减（以视角中心的距离为基准），拉满时画面成为一张只看分布、不看远近的示踪星分布图。球状星团成员统一画成加大的粉色点，便于在远处找到。</p>
   <h3>GSP-Phot 距离为何只取 4 kpc 以内</h3>
   <p>DR4 中约一半的源有 GSP-Phot 距离（由视差与 BP/RP 低分辨率光谱联合推算）。以周光关系距离为标尺，它在 4 kpc 内与 RR 天琴变星一致到 1–2%，但越远越被系统性地拉近：10–20 kpc 处偏短约 20%，大、小麦哲伦云的成员星被放到了 8 kpc 左右（真实为 50–62 kpc）。它自带的误差区间也无法剔除这些坏点，所以本页只用 4 kpc 以内的值，麦哲伦云天区内一律不用。银盘层的外缘因此是方法的边界，不是银河的边界。</p>
   <h3>视差零点</h3>
@@ -89,7 +94,7 @@
   <p>在 50–62 kpc 处，单星视差（约 0.02 mas）无法与零区分，所以成员星的距离来自几何模型：大麦云按倾斜圆盘放置（倾角 34.7°、节线方位角 122.5°，van der Marel &amp; Cioni 2001；中心距离 49.59 kpc，Pietrzyński et al. 2019）；小麦云沿视线方向的纵深结构复杂，全部置于平均距离 62.44 kpc（Graczyk et al. 2020），因此在本图中看起来像一张“薄片”。球状星团成员星也放在星团的整体距离上（Baumgardt &amp; Vasiliev 2021），只保留 Gaia 测得的天球位置。</p>
   <h3>读图须知</h3>
   <ul>
-    <li>“太阳邻域”与“银盘”两层集中在太阳周围几千秒差距内，这是视差与 GSP-Phot 测距的能力边界，不是银河的边界；更远处只能靠变星与年轻星示踪。</li>
+    <li>五类普通恒星都集中在太阳周围几千秒差距内，这是视差与 GSP-Phot 测距的能力边界，不是银河的边界；更远处只能靠变星与年轻星示踪。</li>
     <li>银盘上的空洞与楔形缺口大多是星际尘埃遮挡造成的。</li>
     <li>周光距离的单星误差约 3%（经典造父变星）到 8%（RR 天琴变星），远处的结构会沿视线方向轻微拉长。</li>
     <li>麦哲伦云中的经典造父变星（约 8800 颗）比银河系中 Gaia 测到的（约 6000 颗）还多：银心另一侧的造父变星大多被银盘尘埃挡住，而麦哲伦云正在活跃地形成恒星。</li>
@@ -100,8 +105,8 @@
 </dialog>
 
 <noscript><p class="nojs">本页需要 JavaScript 与 WebGL。</p></noscript>
-<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
-<script src="app.js?v=20261203c"></script>
+<script src="vendor/three.min.js?v=0.147.0"></script>
+<script src="vendor/OrbitControls.js?v=0.147.0"></script>
+<script src="app.js?v=20261203d"></script>
 </body>
 </html>

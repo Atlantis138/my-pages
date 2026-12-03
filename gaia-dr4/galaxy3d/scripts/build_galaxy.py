@@ -26,11 +26,12 @@ rng = np.random.default_rng(20261202)
 N_GAIA = 2_000_033_276                       # rows in gaiadr4.gaia_source
 LAM = 1.90                                   # Wesenheit coefficient W = G - 1.90 (BP-RP)
 MU_LMC, D_LMC, D_SMC = 18.477, 49.59, 62.44  # Pietrzynski+2019, Graczyk+2020 (kpc)
-CHUNK = 200_000
+CHUNK = 50_000                               # points per data file (400 kB)
+FIRST = 10_000                               # the first file of every part is small: quick first paint
 AG_E = 1.90                                  # A_G / E(BP-RP), same coefficient as the Wesenheit index
 E_BV_TO_BPRP = 1.339                         # E(BP-RP) / E(B-V) (Casagrande & VandenBerg 2018)
 GSP_MAX = 4.0                                # kpc: beyond this GSP-Phot distances are biased short (checked against RR Lyrae)
-summary = {}
+summary = {"layers": {}}
 
 
 def load(d):
@@ -56,23 +57,59 @@ def code_mag(M):  # absolute mag in [-10, 16] -> 255..0 (brighter = larger)
     return np.clip(np.round((16 - np.nan_to_num(M, nan=8.0)) / 26 * 255), 0, 255).astype(np.uint8)
 
 
-def write_layer(name, xyz, c, m, meta):
-    xyz, c, m = np.asarray(xyz), np.asarray(c, np.uint8), np.asarray(m, np.uint8)
+METHODS = ["parallax", "gspphot", "pl", "geometry", "cluster"]   # distance method of a part
+
+
+def add_part(layer, xyz, c, m, weight, method, meta=None):
+    """Write one part of a layer: points sharing a sampling weight and a distance method.
+    Chunks: a small first one (fast first paint), then CHUNK-sized ones; rows shuffled so any prefix is a uniform subsample."""
+    xyz, c, m = np.asarray(xyz, float), np.asarray(c, np.uint8), np.asarray(m, np.uint8)
     n = len(xyz)
+    if n == 0: return
     p = rng.permutation(n); xyz, c, m = xyz[p], c[p], m[p]
     lo = xyz.min(0); hi = xyz.max(0); span = np.maximum(hi - lo, 1e-6)
     q = np.round((xyz - lo) / span * 65534 - 32767).astype(np.int16)
     rec = np.zeros(n, dtype=[("p", "<i2", 3), ("c", "u1"), ("m", "u1")])
     rec["p"] = q; rec["c"] = c; rec["m"] = m
-    files = []
-    for k in range(0, n, CHUNK):
-        fn = f"{name}_{k // CHUNK:02d}.bin"
-        rec[k:k + CHUNK].tofile(f"{OUT}/{fn}"); files.append([fn, int(min(CHUNK, n - k))])
-    Mq = 16 - m.astype(float) / 255 * 26                       # decoded absolute magnitude
-    meta["lmean"] = float(np.mean(10 ** (-0.4 * (Mq - 4.67))))  # mean luminosity per point (L_sun), for the viewer's exposure
-    meta.update(dict(count=int(n), lo=lo.round(5).tolist(), hi=hi.round(5).tolist(), files=files))
-    summary[name] = meta
-    print(f"{name:5s} {n:>9,d} points  {len(files)} files  bbox {lo.round(1)} .. {hi.round(1)}", flush=True)
+    L = summary["layers"].setdefault(layer, {"parts": []})
+    if meta: L.update(meta)
+    pid = len(L["parts"]); files = []; k = 0
+    while k < n:
+        size = FIRST if k == 0 else CHUNK
+        fn = f"{layer}{pid}_{len(files):02d}.bin"
+        rec[k:k + size].tofile(f"{OUT}/{fn}"); files.append([fn, int(min(size, n - k))]); k += size
+    Mq = 16 - m.astype(float) / 255 * 26
+    L["parts"].append(dict(w=float(weight), method=method, count=int(n), lo=lo.round(5).tolist(), hi=hi.round(5).tolist(),
+                           lmean=float(np.mean(10 ** (-0.4 * (Mq - 4.67)))), files=files))
+    print(f"{layer:4s}/{method:9s} w={weight:7.1f} {n:>9,d} points  {len(files)} files", flush=True)
+
+
+def write_layer(name, xyz, c, m, meta, method):
+    meta = dict(meta); w = meta.pop("weight", 1.0)
+    add_part(name, xyz, c, m, w, method, meta)
+
+
+# ---------- population classes on the HR diagram ((BP-RP)0, M_G) ----------
+# dwarf (main) sequence, Pecaut & Mamajek (2013) table in Gaia colours
+_MS_C = np.array([-0.45, -0.35, -0.20, 0.00, 0.40, 0.82, 1.00, 1.50, 1.85, 2.20, 3.20, 4.50])
+_MS_M = np.array([-5.0, -4.0, -1.3, 1.2, 2.8, 4.7, 5.6, 7.7, 8.9, 10.0, 12.5, 16.0])
+POPS = ["ob", "ms", "md", "gi", "wd"]
+
+
+def ms_mag(c0):
+    return np.interp(c0, _MS_C, _MS_M)
+
+
+def classify(c0, M):
+    """ob: O/B stars on or above the upper main sequence; ms: A-K main sequence (and subgiants);
+    md: M dwarfs; gi: giants (> 2.5 mag above the main sequence, redder than 0.6); wd: white dwarfs and hot subdwarfs."""
+    c0 = np.nan_to_num(np.asarray(c0, float), nan=0.8); M = np.asarray(M, float)
+    wd = (M > 9.0 + 3.0 * np.clip(c0, -0.5, 1.6)) & (c0 < 1.6) | ((c0 < -0.05) & (M > ms_mag(c0) + 3.0))
+    gi = ~wd & (c0 > 0.6) & (M < ms_mag(c0) - 2.5)
+    ob = ~wd & ~gi & (c0 < -0.05)
+    md = ~wd & ~gi & (c0 >= 1.8)
+    ms = ~wd & ~gi & ~ob & ~md
+    return {"ob": ob, "ms": ms, "md": md, "gi": gi, "wd": wd}
 
 
 def plx_corr(d):
@@ -170,9 +207,9 @@ old = old[(old.dist > 0.05) & (old.dist < 150)]
 dc = cpd[cpd.cls.str.startswith("DCEP") & (cpd.dist > 0.05) & (cpd.dist < 100)]
 var_ids = set(rr.source_id) | set(cep.source_id)
 write_layer("rr", galcen(old.l, old.b, old.dist), code_bprp(old.c0), code_mag(old.MG0),
-            dict(weight=1.0, tracer=True, n_mc=int(old.mc.sum()), fits={**fit_rr, **{k: v for k, v in fit_cp.items() if not k.startswith("DCEP")}}))
+            dict(weight=1.0, tracer=True, n_mc=int(old.mc.sum()), fits={**fit_rr, **{k: v for k, v in fit_cp.items() if not k.startswith("DCEP")}}), "pl")
 write_layer("cep", galcen(dc.l, dc.b, dc.dist), code_bprp(dc.c0), code_mag(dc.MG0),
-            dict(weight=1.0, tracer=True, n_mc=int(dc.mc.sum()), fits={k: v for k, v in fit_cp.items() if k.startswith("DCEP")}))
+            dict(weight=1.0, tracer=True, n_mc=int(dc.mc.sum()), fits={k: v for k, v in fit_cp.items() if k.startswith("DCEP")}), "pl")
 
 # ---------- globular clusters: DR4 proper-motion members placed at the catalogue distance ----------
 cat = pd.read_csv(f"{W}/ext/gc_orbits.txt", sep=r"\s+", comment="#", header=None, usecols=range(13))
@@ -212,17 +249,18 @@ gc_ids = set(gc.source_id)
 # Check: summed light per cluster vs Harris (2010) M_V,t -- median 0.4 mag fainter (Gaia misses the faintest members).
 MG = MG - 2.5 * np.log10(gc.w)
 write_layer("gc", galcen(gc.l, gc.b, gc.R), code_bprp(gc.bp_rp - gc.E), code_mag(MG),
-            dict(weight=1.0, n_clusters=len(parts), n_members=int(n_true), reddening_estimated=no_ebv, dropped_reddened=dropped))
+            dict(weight=1.0, tracer=True, n_clusters=len(parts), n_members=int(n_true), reddening_estimated=no_ebv, dropped_reddened=dropped), "cluster")
 
-# ---------- young massive O/B stars (Teff > 15 000 K, parallax S/N > 10): all of them ----------
+# ---------- ordinary stars: two uniform random samples + all hot O/B stars, split into HR-diagram populations ----------
+# Each population layer holds parts that differ in sampling weight (stars per point) and distance method.
+groups = []   # (label, l, b, dist_kpc, (BP-RP)0, M_G, weight, method)
+# all O/B stars with Teff > 15 000 K and parallax S/N > 10 (complete, weight 1)
 d = num(load("hot2"), ["l", "b", "parallax", "parallax_error", "tentative_parallax_bias", "phot_g_mean_mag", "teff", "ebpminrp", "ruwe"])
 pc = plx_corr(d); d = d[(pc / d.parallax_error > 10) & (pc > 0) & (d.teff > 15000) & (d.ruwe < 1.4) & ~d.source_id.isin(var_ids | gc_ids)]; pc = pc[d.index]
 E = d.ebpminrp.fillna(0).clip(lower=0)
-M = d.phot_g_mean_mag - AG_E * E + 5 * np.log10(pc / 100)
-write_layer("hot", galcen(d.l, d.b, 1 / pc), code_bprp(teff_bprp(d.teff)), code_mag(M), dict(weight=1.0, n_source=int(len(d))))
+groups.append(("hot", d.l, d.b, 1 / pc, teff_bprp(d.teff), d.phot_g_mean_mag - AG_E * E + 5 * np.log10(pc / 100), 1.0, "parallax"))
 hot_ids = set(d.source_id)
 
-# ---------- random samples of all of gaia_source ----------
 d = num(load("disk"), ["random_index", "l", "b", "parallax", "parallax_error", "tentative_parallax_bias", "ruwe",
                        "phot_g_mean_mag", "bp_rp", "teff", "ebpminrp", "distance_gspphot"])
 d = d[d.parallax.notna() | d.distance_gspphot.notna()]
@@ -230,23 +268,60 @@ d = d[~d.source_id.isin(var_ids | gc_ids | hot_ids)]
 pc = plx_corr(d); poe = pc / d.parallax_error
 E = d.ebpminrp.fillna(0).clip(lower=0)
 good = (poe > 10) & (d.ruwe < 1.4) & (pc > 0)
-# (a) solar neighbourhood: 1.5 % sample (random_index < 3e7), parallax S/N > 10 -> 1/parallax
+# (a) 1.5 % sample (random_index < 3e7) with parallax S/N > 10 -> 1/parallax
 a = d[good & (d.random_index < 30_000_000)]
 dist = 1 / pc[a.index]
-write_layer("nb", galcen(a.l, a.b, dist), code_bprp(a.bp_rp - E[a.index]),
-            code_mag(a.phot_g_mean_mag - AG_E * E[a.index] - 5 * np.log10(dist * 100)),
-            dict(weight=N_GAIA / 30_000_000, n_source=int(len(a))))
+groups.append(("nb", a.l, a.b, dist, a.bp_rp - E[a.index], a.phot_g_mean_mag - AG_E * E[a.index] - 5 * np.log10(dist * 100),
+               N_GAIA / 30_000_000, "parallax"))
+hrd_c, hrd_M = (a.bp_rp - E[a.index]).values, groups[-1][5].values
 # (b) the rest of a 0.3 % sample (random_index < 6e6): GSP-Phot distance (<= 4 kpc), else parallax if S/N > 5
 b = d[~good & (d.random_index < 6_000_000)].copy()
 gsp = b.distance_gspphot / 1000
 use_gsp = gsp.notna() & (gsp <= GSP_MAX) & ~in_mc_field(b.l, b.b)
 use_plx = ~use_gsp & (poe[b.index] > 5) & (pc[b.index] > 0)
-b["dist"] = np.where(use_gsp, gsp, np.where(use_plx, 1 / pc[b.index], np.nan))
-b = b[b.dist.notna()]
-Eb = E[b.index]
-write_layer("disk", galcen(b.l, b.b, b.dist), code_bprp(b.bp_rp - Eb),
-            code_mag(b.phot_g_mean_mag - AG_E * Eb - 5 * np.log10(b.dist * 100)),
-            dict(weight=N_GAIA / 6_000_000, n_source=int(len(b)), n_gspphot=int(use_gsp[b.index].sum()), gsp_max_kpc=GSP_MAX))
+for sel, method in ((use_gsp, "gspphot"), (use_plx, "parallax")):
+    x = b[sel]; dd = (gsp[x.index] if method == "gspphot" else 1 / pc[x.index]).values
+    Ex = E[x.index]
+    groups.append(("smp", x.l, x.b, dd, x.bp_rp - Ex, x.phot_g_mean_mag - AG_E * Ex - 5 * np.log10(dd * 100), N_GAIA / 6_000_000, method))
+
+pop_meta = {"ob": dict(n_complete_hot=int(len(hot_ids)))}
+for pop in POPS:
+    for label, l, bb, dist, c0, M, w, method in groups:
+        # white dwarfs only from the S/N > 10 parallax samples: below the main sequence, low-S/N parallaxes
+        # are dominated by overestimated parallaxes, and GSP-Phot has no white-dwarf models
+        if pop == "wd" and label == "smp": continue
+        cls = classify(c0, M)[pop]
+        if cls.sum() == 0: continue
+        l_, b_, d_, c_, M_ = (np.asarray(v)[cls] for v in (l, bb, dist, c0, M))
+        add_part(pop, galcen(l_, b_, d_), code_bprp(c_), code_mag(M_), w, method, pop_meta.get(pop))
+
+# small HR diagram for the legend: density of the 1.5 % parallax sample, coloured like the HR-diagram page
+import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt; from matplotlib import colors as mcolors
+XR, YR = (-0.6, 3.6), (-7.0, 16.0)
+anch = [(-0.6, "#8fb0ff"), (-0.2, "#a4beff"), (0.0, "#c3d4ff"), (0.35, "#eef0ff"), (0.65, "#fffaf2"), (0.85, "#fff1dc"), (1.05, "#ffe0b5"),
+        (1.45, "#ffc98a"), (1.85, "#ffb466"), (2.5, "#ff9a4a"), (3.2, "#ff7f38"), (4.0, "#ff662c")]
+H, xe, ye = np.histogram2d(hrd_c, hrd_M, bins=[210, 230], range=[XR, YR]); H = H.T
+v = np.clip(np.log10(1 + H) / np.log10(1 + H.max()), 0, 1) ** 0.8
+xc = 0.5 * (xe[1:] + xe[:-1]); rgb = np.array([mcolors.to_rgb(c) for _, c in anch])
+col = np.stack([np.interp(xc, [x for x, _ in anch], rgb[:, k]) for k in range(3)], -1)
+img = np.zeros(H.shape + (4,)); img[..., :3] = col[None]; img[..., 3] = np.clip(v * 1.5, 0, 1)
+fig = plt.figure(figsize=(4.2, 4.6), dpi=100); ax = fig.add_axes([0, 0, 1, 1]); ax.axis("off")
+ax.imshow(img, extent=[XR[0], XR[1], YR[1], YR[0]], aspect="auto", interpolation="bilinear")
+ax.set_xlim(XR); ax.set_ylim(YR[1], YR[0])
+fig.savefig(f"{OUT}/hrd_legend.png", transparent=True); plt.close(fig)
+cg = np.linspace(-0.6, 3.6, 85)
+def poly(cs, top, bot):
+    cs = np.asarray(cs); return [[round(float(c), 3), round(float(t), 2)] for c, t in zip(cs, top)] + [[round(float(c), 3), round(float(t), 2)] for c, t in zip(cs[::-1], bot[::-1])]
+c1 = cg[(cg >= -0.6) & (cg <= -0.05)]; c2 = cg[(cg >= -0.05) & (cg <= 1.8)]; c3 = cg[cg >= 1.8]; c4 = cg[cg >= 0.6]; c5 = cg[cg <= 1.6]
+wdtop = lambda c: np.where(c < -0.05, np.minimum(ms_mag(c) + 3.0, 9 + 3 * c), 9 + 3 * c)
+summary["hrd"] = dict(xr=XR, yr=YR, img="hrd_legend.png", regions={
+    "ob": poly(c1, np.full(len(c1), YR[0]), np.minimum(ms_mag(c1) + 3.0, 9 + 3 * c1)),
+    "ms": poly(c2, np.where(c2 < 0.6, YR[0], ms_mag(c2) - 2.5), np.where(c2 <= 1.6, 9 + 3 * np.minimum(c2, 1.6), YR[1])),
+    "md": poly(c3, ms_mag(c3) - 2.5, np.full(len(c3), YR[1])),
+    "gi": poly(c4, np.full(len(c4), YR[0]), ms_mag(c4) - 2.5),
+    "wd": poly(c5, wdtop(c5), np.full(len(c5), YR[1])),
+    "rr": [[0.25, 0.0], [0.75, 0.0], [0.75, 1.3], [0.25, 1.3]],
+    "cep": [[0.45, -6.5], [1.1, -6.5], [1.1, -2.2], [0.45, -2.2]]})
 
 # ---------- Magellanic Clouds: DR4 membership, geometric distances ----------
 m = pd.read_csv(f"{W}/mc_s.csv")
@@ -265,7 +340,7 @@ mc = pd.concat([L, S])
 mcs = SkyCoord(ra=mc.ra.values * u.deg, dec=mc.dec.values * u.deg).galactic
 M = mc.phot_g_mean_mag - AG_E * mc.E - 5 * np.log10(mc.dist * 100)
 write_layer("mc", galcen(mcs.l.deg, mcs.b.deg, mc.dist), code_bprp(mc.bp_rp - mc.E), code_mag(M),
-            dict(weight=N_GAIA / 40_000_000, n_lmc=int(len(L)), n_smc=int(len(S))))
+            dict(weight=N_GAIA / 40_000_000, n_lmc=int(len(L)), n_smc=int(len(S))), "geometry")
 
 gxyz = galcen(cat.l, cat.b, cat.R)
 summary["gc_catalogue"] = [[n, *map(lambda v: round(float(v), 3), p)] for n, p in zip(cat.name, gxyz)]
@@ -277,6 +352,6 @@ places = {"lmc": (_pl["lmc"].l.deg, _pl["lmc"].b.deg, D_LMC), "smc": (_pl["smc"]
 summary["places"] = {k: galcen([v[0]], [v[1]], [v[2]])[0].round(3).tolist() for k, v in places.items()}
 
 json.dump(summary, open(f"{OUT}/manifest.json", "w"), ensure_ascii=False, separators=(",", ":"))
-print(json.dumps({k: v.get("fits") for k, v in summary.items() if isinstance(v, dict) and "fits" in v}, indent=1))
+print(json.dumps({k: v.get("fits") for k, v in summary["layers"].items() if "fits" in v}, indent=1))
 print("GC reddening estimated from member colours (E(B-V)):", no_ebv)
 print("GC left out (E(B-V) > 1.5):", dropped)

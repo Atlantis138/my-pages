@@ -7,7 +7,7 @@
   'use strict';
   // bump VER (here and in index.html) whenever app.js, style.css or data/ change: GitHub Pages lets browsers cache
   // files for 10 minutes, and an old app.js or old data chunks mixed with new files break the page
-  var VER = '20261203d';
+  var VER = '20261203e';
   var DATA = 'data/';
   var $ = function (id) { return document.getElementById(id); };
   var isMobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760;
@@ -106,7 +106,7 @@
   var VS = [
     'attribute vec2 cm;',
     'uniform vec3 uLo; uniform vec3 uSpan; uniform float uSize; uniform float uK; uniform float uLum; uniform float uPx; uniform float uMinPx; uniform float uMaxPx; uniform float uCap;',
-    'uniform float uFlat; uniform float uRef;',
+    'uniform float uFlat; uniform float uKm;',
     'uniform float uColMode; uniform vec3 uColor; uniform sampler2D uRamp;',
     'varying vec3 vCol; varying float vA;',
     'void main(){',
@@ -116,10 +116,11 @@
     '  float M = 16.0 - cm.y * 26.0;',
     '  float L = mix(1.0, pow(10.0, -0.4 * (M - 4.67)), uLum);',
     '  float px0 = uSize * uPx / max(-mv.z, 1e-4);',
-    '  float px = clamp(px0, uMinPx, uMaxPx);',
+    '  float px = clamp(px0, uMinPx * (1.0 + 0.5 * uFlat), uMaxPx);',   // slightly larger dots in the distribution map: reads as density
     '  float a = uK * L * (px0 * px0) / (px * px) * (1e-4 / (uSize * uSize));',
-    // significance > 0 partly undoes the 1/d^2 dimming relative to the orbit target: far structures are not lost behind near ones
-    '  a *= pow(clamp(-mv.z / uRef, 0.03, 30.0), 2.0 * uFlat);',
+    // high significance blends (geometrically) towards a distribution map: every point of a part gets the same brightness uKm,
+    // whatever its distance or luminosity, so sparse far structures read as clearly as near ones
+    '  if (uFlat > 0.0) a = exp(mix(log(max(a, 1e-12)), log(uKm), uFlat));',
     '  gl_PointSize = px;',
     '  vA = min(a, uCap);',
     '  vCol = uColMode > 0.5 ? uColor : texture2D(uRamp, vec2(cm.x, 0.5)).rgb;',
@@ -140,7 +141,7 @@
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
       uniforms: {
         uLo: { value: new THREE.Vector3().fromArray(P.lo) }, uSpan: { value: new THREE.Vector3(P.hi[0] - P.lo[0], P.hi[1] - P.lo[1], P.hi[2] - P.lo[2]) },
-        uSize: { value: P.size }, uK: { value: 0 }, uLum: { value: 1 }, uFlat: { value: 0 }, uRef: { value: 10 },
+        uSize: { value: P.size }, uK: { value: 0 }, uLum: { value: 1 }, uFlat: { value: 0 }, uKm: { value: 0 },
         uPx: { value: 1 }, uMinPx: { value: 1.5 }, uMaxPx: { value: 6 }, uCap: { value: HDR ? 2000 : 1 }, uColMode: { value: 0 },
         uColor: { value: new THREE.Color((METHOD[P.method] || METHOD.parallax).color) }, uRamp: { value: RAMP_BPRP }
       }
@@ -177,14 +178,14 @@
     var sun = M.sun, lmc = M.places.lmc, smc = M.places.smc;
     var mid = [(lmc[0] + smc[0]) / 2, (lmc[1] + smc[1]) / 2, (lmc[2] + smc[2]) / 2];
     V = {
-      overview: { name: '银河全景', t: [0, -12, 18], c: sph(88, 62, 200), ex: 1.0 },
-      sun: { name: '太阳邻域', t: sun, c: sph(3.4, 38, 200), ex: -1.6 },
-      face: { name: '俯视银盘', t: [-3, 0, 0], c: sph(46, 0.5, 180) },
-      arms: { name: '旋臂近景', t: [sun[0] + 0.4, 0, 0], c: sph(10.5, 0.5, 180), ex: 0.7 },
-      edge: { name: '侧看银盘', t: [0, 0, 0], c: sph(42, 88, 90) },
-      bulge: { name: '银心与核球', t: [0, 0, 0], c: sph(16, 66, 170) },
-      halo: { name: '球状星团与晕', t: [26, 6, 0], c: sph(100, 84, 90), ex: 1.6 },
-      mc: { name: '麦哲伦云', t: mid, c: (function () { // look roughly from the Sun's direction, offset to reveal depth
+      overview: { name: '银河全景', t: [0, -12, 18], c: sph(88, 62, 200), s: 0.6, ex: 1.6 },
+      sun: { name: '太阳邻域', t: sun, c: sph(3.4, 38, 200), s: 0, ex: -1.6 },
+      face: { name: '俯视银盘', t: [-3, 0, 0], c: sph(46, 0.5, 180), s: 0.4, ex: 1.0 },
+      arms: { name: '旋臂近景', t: [sun[0] + 0.4, 0, 0], c: sph(10.5, 0.5, 180), s: 0, ex: 0.3 },
+      edge: { name: '侧看银盘', t: [0, 0, 0], c: sph(42, 88, 90), s: 0.7, ex: 0 },
+      bulge: { name: '银心与核球', t: [0, 0, 0], c: sph(16, 66, 170), s: 0.6, ex: 0 },
+      halo: { name: '晕与人马座星流', t: [18, 8, 2], c: sph(150, 88, 90), s: 1, ex: 0 },
+      mc: { name: '麦哲伦云', t: mid, s: 0.6, ex: 0.8, c: (function () { // look roughly from the Sun's direction, offset to reveal depth
         var d = new THREE.Vector3().fromArray(sun).sub(new THREE.Vector3().fromArray(mid)).normalize();
         var side = new THREE.Vector3().crossVectors(d, new THREE.Vector3(0, 1, 0)).normalize();
         return d.multiplyScalar(36).add(side.multiplyScalar(14)).toArray(); })() }
@@ -192,13 +193,13 @@
   }
   // s = significance of the step (0 = true proportions; see applyGains), L = layers shown (null = all)
   var TOUR = [
-    { v: 'overview', k: '1 / 7 · 全景', t: '银河与它的邻居', s: 0.45, L: null, x: '每个光点都是 Gaia DR4 中的一颗真实恒星，颜色是恒星本身的颜色。中央的亮斑是太阳周围几千秒差距内能逐颗测出距离的恒星，只是银河系的一角。更远处靠稀少的变星示踪：这一站把“显著度”调到 ×22，让它们勾出核球、恒星晕和左下方远处的大、小麦哲伦云。' },
-    { v: 'sun', k: '2 / 7 · 视差', t: '视差能看多远', s: 0, L: POPS, x: 'Gaia 的核心本领是测视差：地球绕太阳公转时，近处恒星相对遥远背景来回摆动。DR4 能逐颗定位到约 4 千秒差距（更远处用 BP/RP 光谱推算的 GSP-Phot 距离）。星海中的暗带与空洞是星际尘埃挡住了视线。面板里的小赫罗图标出了五类恒星，点击即可单独开关。' },
-    { v: 'arms', k: '3 / 7 · 旋臂', t: '年轻大质量星标出旋臂', s: 0, L: ['ob'], x: '从银河北极俯视太阳周围。蓝白色的亮星是表面温度超过一万五千度的 O、B 型星，比太阳亮数千到数十万倍，诞生不过几千万年，仍聚在一个个星协里，连成几段弧：太阳所在的猎户臂、靠银心一侧的人马臂（船底座方向）。指向太阳的放射状条纹来自距离误差。这一站只显示 O、B 型星：按光度看，太阳附近的光其实主要来自红巨星，旋臂反而不显眼。' },
-    { v: 'edge', k: '4 / 7 · 翘曲', t: '银盘并不平', s: 0.7, L: ['cep', 'ob'], x: '侧过来看，造父变星勾出的银盘在外侧向上、向下翘起，像一顶宽檐帽。这是 Gaia 时代被清楚测出的“银盘翘曲”。造父变星的周期告诉我们它的真实亮度，和看起来的亮度一比就得到距离，精度约 3%。它们极其稀少，这一站把显著度调到 ×126。' },
-    { v: 'bulge', k: '5 / 7 · 核球', t: '银心周围的老年恒星', s: 0.7, L: ['rr'], x: 'RR 天琴变星都超过一百亿岁，是黄白色的脉动星。它们在银心周围聚成一团核球，在银盘方向被尘埃挡住了一条带。银心本身（十字处）离太阳约 8.1 千秒差距。（显著度 ×126）' },
-    { v: 'halo', k: '6 / 7 · 晕', t: '球状星团与恒星晕', s: 1, L: ['rr', 'gc'], x: '把视野拉远，老年恒星组成一个包裹银河的球状“晕”，粉色的小团是球状星团。银盘右下方的一团是正被银河潮汐撕碎的人马座矮星系，M54 是它的核心，它被拉出的星流绕银河延伸。这一站显著度开到最大：变星放大 1000 倍，并抵消远近造成的明暗差别，画面成了一张分布图。那几道细长的“针”，是球状星团里 RR 天琴变星的距离误差。' },
-    { v: 'mc', k: '7 / 7 · 麦哲伦云', t: '大、小麦哲伦云', s: 0.5, L: ['mc', 'rr', 'cep'], x: '五万秒差距外，单颗恒星的视差已与零无法区分；DR4 靠自行把上千万颗成员星挑出来，按倾斜圆盘（大麦云）与平均距离（小麦云）放置。混在其中的变星由周光关系各自定距（显著度 ×32）：它们勾出大麦云的倾斜和小麦云沿视线方向的纵深。' }
+    { v: 'overview', k: '1 / 7 · 全景', t: '银河与它的邻居', L: null, x: '每个光点都是 Gaia DR4 中的一颗真实恒星，颜色是恒星本身的颜色。中央的亮斑是太阳周围几千秒差距内能逐颗测出距离的恒星，只是银河系的一角。更远处靠稀少的变星示踪：这一站把“显著度”调到 ×63，让它们勾出核球、恒星晕和右下方远处的大、小麦哲伦云。' },
+    { v: 'sun', k: '2 / 7 · 视差', t: '视差能看多远', L: POPS, x: 'Gaia 的核心本领是测视差：地球绕太阳公转时，近处恒星相对遥远背景来回摆动。DR4 能逐颗定位到约 4 千秒差距（更远处用 BP/RP 光谱推算的 GSP-Phot 距离）。星海中的暗带与空洞是星际尘埃挡住了视线。面板里的小赫罗图标出了五类恒星，点击即可单独开关。' },
+    { v: 'arms', k: '3 / 7 · 旋臂', t: '年轻大质量星标出旋臂', L: ['ob'], x: '从银河北极俯视太阳周围。蓝白色的亮星是表面温度超过一万五千度的 O、B 型星，比太阳亮数千到数十万倍，诞生不过几千万年，仍聚在一个个星协里，连成几段弧：太阳所在的猎户臂、靠银心一侧的人马臂（船底座方向）。指向太阳的放射状条纹来自距离误差。这一站只显示 O、B 型星：按光度看，太阳附近的光其实主要来自红巨星，旋臂反而不显眼。' },
+    { v: 'edge', k: '4 / 7 · 翘曲', t: '银盘并不平', L: ['cep', 'ob'], x: '侧过来看，造父变星勾出的银盘在外侧向上、向下翘起，像一顶宽檐帽。这是 Gaia 时代被清楚测出的“银盘翘曲”。造父变星的周期告诉我们它的真实亮度，和看起来的亮度一比就得到距离，精度约 3%。它们极其稀少，这一站把显著度调到 ×126。' },
+    { v: 'bulge', k: '5 / 7 · 核球', t: '银心周围的老年恒星', L: ['rr'], x: 'RR 天琴变星都超过一百亿岁，是黄白色的脉动星。它们在银心周围聚成一团核球，在银盘方向被尘埃挡住了一条带。银心本身（十字处）离太阳约 8.1 千秒差距。（显著度 ×63）' },
+    { v: 'halo', k: '6 / 7 · 晕', t: '恒星晕与人马座星流', L: ['rr', 'gc'], x: '把视野拉远，顺着银河系旋转的方向看过去。老年恒星组成包裹银河的“晕”，粉色小团是球状星团。右上方那道弧是人马座星流：人马座矮星系（银盘右下方那一团，M54 是它的核心）正被银河潮汐撕碎，星星沿轨道拖出一个绕银河的大环。这一站显著度开到最大，画面变成分布图：每颗变星一样亮，不分远近。远处几个小亮点是玉夫座、天龙座等矮星系。' },
+    { v: 'mc', k: '7 / 7 · 麦哲伦云', t: '大、小麦哲伦云', L: ['mc', 'rr', 'cep'], x: '五万秒差距外，单颗恒星的视差已与零无法区分；DR4 靠自行把上千万颗成员星挑出来，按倾斜圆盘（大麦云）与平均距离（小麦云）放置。混在其中的变星由周光关系各自定距（显著度 ×63）：它们勾出大麦云的倾斜和小麦云沿视线方向的纵深。' }
   ];
 
   // ---------------- UI ----------------
@@ -262,7 +263,6 @@
     var t = TOUR.filter(function (s) { return s.v === k; })[0];
     $('capKicker').textContent = '视角'; $('capTitle').textContent = V[k].name;
     $('capText').textContent = t ? t.x : '';
-    if (t) { st.sig = t.s || 0; syncUI(); applyGains(); }   // presets carry the significance their caption describes
     markView(k);
   }
   function markView(k) { Array.prototype.forEach.call($('views').children, function (b) { b.classList.toggle('on', b.dataset.v === k); }); }
@@ -273,7 +273,7 @@
     $('capNav').hidden = false; $('capKicker').textContent = '导览 ' + s.k; $('capTitle').textContent = s.t; $('capText').textContent = s.x;
     $('tourStep').textContent = (tourIdx + 1) + ' / ' + TOUR.length;
     LAYERS.forEach(function (L) { setLayer(L, !s.L || s.L.indexOf(L.id) >= 0); });
-    st.sig = s.s || 0; st.method = !!s.m; st.lum = s.lum !== false; syncUI(); allocate();
+    st.method = !!s.m; st.lum = s.lum !== false; syncUI(); allocate();
     goView(s.v); markView(s.v); closePanelMobile();
   }
   function endTour() {
@@ -308,11 +308,12 @@
   };
   $('aboutBtn').onclick = function () { $('about').showModal(); };
   $('rings').onchange = function () { ringGroup.visible = this.checked; labels.forEach(function (l) { if (l.el.classList.contains('ring')) l.el.style.display = ringGroup.visible ? '' : 'none'; }); dirty(); };
+  $('sys').onchange = function () { st.sys = this.checked; allocate(); };
   $('lbls').onchange = function () { labelsEl.style.display = this.checked ? '' : 'none'; dirty(); };
   $('spin').onchange = function () { controls.autoRotate = this.checked; controls.autoRotateSpeed = 0.35; dirty(); };
   $('exposure').oninput = function () { applyGains(); };
   // display state: weighting (light / star counts), significance (0 = true proportions), colouring (intrinsic colour / distance method)
-  var st = { lum: true, sig: 0, method: false };
+  var st = { lum: true, sig: 0, method: false, sys: true };
   function segInit(id, key, map) {
     var bs = document.querySelectorAll('#' + id + ' button');
     Array.prototype.forEach.call(bs, function (b) {
@@ -343,7 +344,7 @@
       : '每个点的亮度只取决于它代表的星数，相当于恒星普查：数量最多的是暗弱的主序星与 M 矮星。') +
       ' 近处的视差样本一点约代表 67 颗星，更远的 GSP-Phot 样本约 333 颗，热 O、B 星、白矮星与变星一点即一颗。' +
       (st.sig > 0 ? ' 显著度 ×' + G + '：变星放大 ' + G + ' 倍、球状星团 ' + Math.round(5 * Math.pow(G, 0.8)) + ' 倍，普通恒星调暗到 ' + Math.round(100 * Math.pow(10, -st.sig)) + '%' +
-        (sigFlat() > 0.01 ? '，并按距离补偿 ' + Math.round(100 * sigFlat()) + '% 的远近明暗差。' : '。') : ' 显著度 ×1：真实比例（只有球状星团为便于辨认加亮了 5 倍）。') +
+        (sigFlat() > 0.01 ? '，并' + (sigFlat() > 0.99 ? '完全' : '逐渐') + '变成分布图：每颗变星一样亮，不分远近与光度。' : '。') : ' 显著度 ×1：真实比例（只有球状星团为便于辨认加亮了 5 倍）。') +
       (st.method ? '<span class="mleg">' + Object.keys(METHOD).filter(function (m) { return used[m]; }).map(function (m) { return '<i style="color:' + METHOD[m].color + '">● ' + METHOD[m].name + '</i>'; }).join('') + '</span>' : '');
   }
   var budgetSel = $('budget');
@@ -359,7 +360,7 @@
     PARTS.forEach(function (P) { P.target = 0; });
     var cep = byId.cep, nc = 0;
     if (cep.on) cep.parts.forEach(function (P) { P.target = P.count; nc += P.count; });
-    var rest = Math.max(0, B - nc), ps = PARTS.filter(function (P) { return P.L.on && P.L !== cep; });
+    var rest = Math.max(0, B - nc), ps = PARTS.filter(function (P) { return P.L.on && P.L !== cep && active(P); });
     var want = function (P, f) { return Math.min(P.count, Math.round(P.count * f * (P.L.share || 1))); };
     var sum = function (f) { return ps.reduce(function (s, P) { return s + want(P, f); }, 0); };
     var lo = 0, hi = 1;
@@ -373,10 +374,17 @@
     PARTS.forEach(function (P) {
       var u = P.mat.uniforms;
       u.uK.value = ex * K0 * perPoint(P) * sigGain(P.L) * (st.lum ? 1 / LREF : 1) * (HDR ? 1 : 0.3);
+      u.uKm.value = ex * mapB(P) * (HDR ? 1 : 0.3);
       u.uLum.value = st.lum ? 1 : 0; u.uColMode.value = st.method || P.L.tint ? 1 : 0; u.uFlat.value = fl;
     });
     dirty();
   }
+  // brightness of one point in the distribution map: tracers stand out star by star, ordinary stars (and Magellanic members)
+  // form a faint backdrop proportional to the stars each point represents
+  var MAP_TR = 0.2, MAP_ORD = 0.002;
+  function mapB(P) { return P.L.tracer ? MAP_TR * perPoint(P) : MAP_ORD * perPoint(P) / 67; }
+  // members of clusters and dwarf galaxies exist twice: as measured ("raw") and at their system's distance ("sys")
+  function active(P) { return !P.alt || (P.alt === 'sys') === st.sys; }
   function perPoint(P) { return P.w * (P.count / Math.max(1, P.drawn || P.count)); }
 
   // ---------------- data loading ----------------
@@ -444,9 +452,11 @@
 
   // ---------------- camera animation ----------------
   var tween = null;
+  // every view carries the significance and exposure that suit it (see the captions)
+  function look(v) { st.sig = v.s || 0; $('exposure').value = v.ex || 0; syncUI(); applyGains(); }
   function goView(k) {
     var v = V[k]; if (!v) return;
-    $('exposure').value = v.ex || 0; applyGains();
+    look(v);
     var t1 = new THREE.Vector3().fromArray(v.t), c1 = t1.clone().add(new THREE.Vector3().fromArray(v.c).multiplyScalar(fitK()));
     tween = { t0: controls.target.clone(), c0: camera.position.clone(), t1: t1, c1: c1, s: performance.now(), d: 2200 };
     dirty();
@@ -495,8 +505,6 @@
     var ch = controls.update();
     if (!(needs || moving || ch || controls.autoRotate)) return;
     needs = false;
-    var ref = camera.position.distanceTo(controls.target);
-    for (var i = 0; i < PARTS.length; i++) PARTS[i].mat.uniforms.uRef.value = ref;
     if (rt) { renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 1); renderer.clear(); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(post, postCam); }
     else renderer.render(scene, camera);
     placeLabels();
@@ -512,7 +520,7 @@
         // sparse (heavily weighted) samples get larger points so that they read as a similar surface density
         var P = { L: L, w: p.w, method: p.method, count: p.count, files: p.files, lo: p.lo, hi: p.hi, lmean: p.lmean,
           size: L.size * (p.w > 100 ? 2.2 : 1), chunks: [], req: [], target: 0, drawn: 0 };
-        P.mat = makeMat(P); L.parts.push(P); L.count += P.count; PARTS.push(P);
+        P.alt = p.alt; P.mat = makeMat(P); L.parts.push(P); if (P.alt !== 'raw') L.count += P.count; PARTS.push(P);
       });
     });
     // reference luminosity: mean light per star of the ordinary-star layers, so both weightings start at a similar exposure
@@ -522,6 +530,9 @@
     addLabel('太阳', M.sun, 'sun', 0, 400);
     addLabel('银心 · 人马座 A*', [0, 0, 0], 'big', 2, 400);
     addLabel('大麦哲伦云', M.places.lmc, 'big', 8, 1000);
+    addLabel('人马座星流', [36, 38, 6], '', 40, 1000);
+    var DW = { Sculptor: '玉夫座矮星系', Fornax: '天炉座矮星系', Draco: '天龙座矮星系', 'Ursa Minor': '小熊座矮星系', Carina: '船底座矮星系', Sextans: '六分仪座矮星系', 'Bootes I': '牧夫座矮星系 I' };
+    (M.dwarfs || []).forEach(function (d) { if (DW[d[0]] && d[4] >= 50) addLabel(DW[d[0]], [d[1], d[2], d[3]], '', 30, 1000); });
     addLabel('小麦哲伦云', M.places.smc, 'big', 8, 1000);
     addLabel('猎户座星协', M.places.orion, '', 0, 9);
     addLabel('船底座星云', M.places.carina, '', 0, 14);
@@ -531,12 +542,12 @@
     [8.122, 16, 30].forEach(function (R) { addLabel(R === 8.122 ? '太阳轨道 8.1 kpc' : R + ' kpc', [-R * Math.cos(0.5), 0, R * Math.sin(0.5)], 'ring', 5, 500); });
     resize(); allocate();
     var start = (location.hash || '').slice(1);
-    if (V[start]) { var v = V[start]; controls.target.fromArray(v.t); camera.position.fromArray(v.t).add(new THREE.Vector3().fromArray(v.c).multiplyScalar(fitK())); $('exposure').value = v.ex || 0; applyGains(); setCaptionForView(start); }
+    if (V[start]) { var v = V[start]; controls.target.fromArray(v.t); camera.position.fromArray(v.t).add(new THREE.Vector3().fromArray(v.c).multiplyScalar(fitK())); look(v); setCaptionForView(start); }
     else {
       controls.target.fromArray(V.overview.t); camera.position.fromArray(V.overview.t).add(new THREE.Vector3().fromArray(sph(260, 70, 230)));
-      goView('overview'); markView('overview'); st.sig = TOUR[0].s; syncUI(); applyGains();
+      goView('overview'); markView('overview');
       $('capKicker').textContent = 'Gaia DR4'; $('capTitle').textContent = '银河与它的邻居';
-      $('capText').textContent = '每个光点都是 Gaia DR4 中的一颗真实恒星，按真实的星数、光度与颜色显示。稀少的变星是远处结构的示踪者，开场把“显著度”调到 ×22 让它们显形（面板里可调回 ×1 的真实比例）。拖动旋转、滚轮或双指缩放；点“开始导览”看七个看点。';
+      $('capText').textContent = '每个光点都是 Gaia DR4 中的一颗真实恒星，按真实的星数、光度与颜色显示。稀少的变星是远处结构的示踪者，开场把“显著度”调到 ×63 让它们显形（面板里可调回 ×1 的真实比例）。拖动旋转、滚轮或双指缩放；点“开始导览”看七个看点。';
     }
     requestAnimationFrame(frame);
   }).catch(function (e) { console.error(e); $('capTitle').textContent = '数据载入失败'; $('capText').textContent = String(e); });

@@ -136,6 +136,40 @@ def in_mc_field(l, b):
     dl = lambda l0: ((np.asarray(l) - l0 + 180) % 360 - 180) * np.cos(np.radians(np.asarray(b)))
     return (np.hypot(dl(280.47), np.asarray(b) + 32.89) < 12) | (np.hypot(dl(302.80), np.asarray(b) + 44.30) < 6)
 
+def lmc_geo(ra_deg, dec_deg):
+    """Distance (kpc) to the LMC disc plane along a line of sight: inclined disc of van der Marel & Cioni (2001),
+    i = 34.7 deg, line-of-nodes PA = 122.5 deg, centre at D_LMC."""
+    ra0, de0, inc, th = np.radians(81.28), np.radians(-69.78), np.radians(34.7), np.radians(122.5)
+    ra, de = np.radians(np.asarray(ra_deg, float)), np.radians(np.asarray(dec_deg, float))
+    rho = np.arccos(np.clip(np.cos(de) * np.cos(de0) * np.cos(ra - ra0) + np.sin(de) * np.sin(de0), -1, 1))
+    phi = np.arctan2(np.cos(de) * np.sin(ra - ra0), np.sin(de) * np.cos(de0) - np.cos(de) * np.sin(de0) * np.cos(ra - ra0))
+    return D_LMC * np.cos(inc) / (np.cos(inc) * np.cos(rho) - np.sin(inc) * np.sin(rho) * np.sin(phi - th))
+
+
+def mc_settle(v, depth):
+    """Magellanic Cloud variables: PL distances of single stars scatter by 5-10 % (crowding and blends in particular),
+    which smears each Cloud into a beam along the line of sight. Returns a mask of (generously selected) members and their
+    settled distances: geometric model (LMC disc / SMC mean) + residual clipped at 2.5 robust sigma and scaled to the
+    kept depth (kpc) per Cloud and class ('rr' or 'cep')."""
+    out = pd.Series(np.nan, index=v.index); mem = pd.Series(False, index=v.index); info = {}
+    # inner field (rc): the Cloud outnumbers halo stars at 25-110 kpc so heavily that no proper-motion cut is needed
+    # (faint members have poor proper motions and would otherwise stay as a thin beam)
+    for name, ra0, de0, r, rc, pm, tol, D in (("LMC", 81.28, -69.78, 15, 8, (1.85, 0.30), 1.0, None), ("SMC", 13.19, -72.83, 8, 4, (0.72, -1.23), 0.8, D_SMC)):
+        sep = np.degrees(np.arccos(np.clip(np.sin(np.radians(v.dec)) * np.sin(np.radians(de0)) +
+                                           np.cos(np.radians(v.dec)) * np.cos(np.radians(de0)) * np.cos(np.radians(v.ra - ra0)), -1, 1)))
+        m = (sep < r) & ((np.hypot(v.pmra - pm[0], v.pmdec - pm[1]) < tol) | (sep < rc)) & (v.dist > 25) & (v.dist < 110) & ~mem
+        if m.sum() < 10: continue
+        dg = lmc_geo(v.ra[m], v.dec[m]) if D is None else np.full(m.sum(), D)
+        res = v.dist[m].values - dg
+        sig = 1.4826 * np.median(np.abs(res - np.median(res)))
+        res = np.clip(res - np.median(res), -2.5 * sig, 2.5 * sig)
+        keep = depth[name]
+        f = 1.0 if keep is None else min(1.0, keep / sig)
+        out[m] = dg + np.median(v.dist[m].values - dg) + res * f; mem |= m
+        info[name] = dict(n=int(m.sum()), sigma_obs=round(float(sig), 2), scale=round(float(f), 3))
+    return mem, out, info
+
+
 # ---------- pulsating variables: period-Wesenheit distances ----------
 def lmc_sel(d, ra0=81.28, de0=-69.78, pm=(1.85, 0.30), r=8, tol=0.6):
     rr_ = np.radians
@@ -206,10 +240,68 @@ old = pd.concat([rrd, cpd[cpd.cls.str.startswith(("T2CEP", "ACEP"))]])
 old = old[(old.dist > 0.05) & (old.dist < 150)]
 dc = cpd[cpd.cls.str.startswith("DCEP") & (cpd.dist > 0.05) & (cpd.dist < 100)]
 var_ids = set(rr.source_id) | set(cep.source_id)
-write_layer("rr", galcen(old.l, old.b, old.dist), code_bprp(old.c0), code_mag(old.MG0),
-            dict(weight=1.0, tracer=True, n_mc=int(old.mc.sum()), fits={**fit_rr, **{k: v for k, v in fit_cp.items() if not k.startswith("DCEP")}}), "pl")
-write_layer("cep", galcen(dc.l, dc.b, dc.dist), code_bprp(dc.c0), code_mag(dc.MG0),
-            dict(weight=1.0, tracer=True, n_mc=int(dc.mc.sum()), fits={k: v for k, v in fit_cp.items() if k.startswith("DCEP")}), "pl")
+
+# ---------- members of globular clusters and dwarf spheroidals: undo the "fingers of God" ----------
+# A cluster is a few to a few hundred pc deep, but single-star PL distances scatter by ~8 %: at 80 kpc its RR Lyrae
+# smear into a needle several kpc long pointing at the Sun. Members (on the sky, in proper motion and roughly in distance)
+# are written twice: as measured ("raw") and pulled to the system's own median PL distance ("sys"), keeping a depth
+# equal to the members' projected spread. The viewer shows one or the other.
+DSPH = [  # name, ra, dec (deg), D (kpc), r_h (arcmin), pmra, pmdec (mas/yr); McConnachie (2012), McConnachie & Venn (2021)
+    ("Sculptor", 15.0392, -33.7092, 86, 11.3, 0.10, -0.16), ("Fornax", 39.9971, -34.4492, 147, 16.6, 0.38, -0.36),
+    ("Draco", 260.0517, 57.9153, 76, 10.0, 0.04, -0.19), ("Ursa Minor", 227.2854, 67.2225, 76, 8.2, -0.12, 0.07),
+    ("Carina", 100.4029, -50.9661, 105, 8.2, 0.53, 0.13), ("Sextans", 153.2625, -1.6147, 86, 27.8, -0.37, 0.02),
+    ("Leo I", 152.1171, 12.3065, 254, 3.4, -0.05, -0.12), ("Leo II", 168.3700, 22.1517, 233, 2.6, -0.11, -0.15),
+    ("Bootes I", 210.0250, 14.5000, 66, 12.6, -0.39, -1.06), ("CVn I", 202.0146, 33.5558, 218, 8.9, -0.10, -0.12)]
+gcat = pd.read_csv(f"{W}/ext/gc_orbits.txt", sep=r"\s+", comment="#", header=None, usecols=range(13))
+gcat.columns = ["name", "ra", "dec", "l", "b", "R", "dR", "RGC", "RV", "eRV", "pmra", "dpm", "pmdec"]
+systems = [(g["name"], g.ra, g.dec, g.R, np.degrees(0.04 / g.R) * 60, g.pmra, g.pmdec) for _, g in gcat.iterrows()] + \
+          [(n, ra, de, D, 4 * rh, pa, pd_) for n, ra, de, D, rh, pa, pd_ in DSPH]
+old = old.reset_index(drop=True)
+sys_d = pd.Series(np.nan, index=old.index); sys_of = pd.Series("", index=old.index); sys_info = []
+cosd = np.cos(np.radians(old.dec))
+for n, ra, de, D, rmax, pa, pd_ in systems:
+    sep = np.hypot((old.ra - ra) * np.cos(np.radians(de)), old.dec - de) * 60   # arcmin (small-angle)
+    m = (sep < rmax) & (np.hypot(old.pmra - pa, old.pmdec - pd_) < 0.6 + 0.02 * 4.74 * 0 + (0.5 if D < 20 else 0)) & \
+        (old.dist > 0.6 * D) & (old.dist < 1.6 * D) & ~old.mc & (sys_of == "")
+    if m.sum() < 3: continue
+    Ds = float(np.median(old.dist[m]))
+    s_obs = 1.4826 * float(np.median(np.abs(old.dist[m] - Ds))) + 1e-6
+    s_proj = float(np.sqrt(np.mean((np.radians(sep[m] / 60) * Ds) ** 2)))
+    f = min(1.0, s_proj / s_obs)
+    sys_d[m] = Ds + (old.dist[m] - Ds) * f; sys_of[m] = n
+    sys_info.append([n, int(m.sum()), round(Ds, 2), round(float(D), 2), round(f, 3)])
+mem_c = sys_of != ""
+print("systems with RR members:", len(sys_info), "members:", int(mem_c.sum()))
+mcm, mcd, mc_info = mc_settle(old.assign(dist=old.dist.where(~mem_c, -1)), {"LMC": 1.0, "SMC": 2.5})
+print("RR Magellanic settling:", mc_info)
+sys_d[mcm] = mcd[mcm]; mem = mem_c | mcm
+for r in sorted(sys_info, key=lambda r: -r[1])[:15]: print("  ", r)
+meta = dict(weight=1.0, tracer=True, n_mc=int(old.mc.sum()), fits={**fit_rr, **{k: v for k, v in fit_cp.items() if not k.startswith("DCEP")}},
+            systems=sys_info, mc_settle=mc_info)
+f_ = old[~mem]
+add_part("rr", galcen(f_.l, f_.b, f_.dist), code_bprp(f_.c0), code_mag(f_.MG0), 1.0, "pl", meta)
+mm = old[mem]
+add_part("rr", galcen(mm.l, mm.b, mm.dist), code_bprp(mm.c0), code_mag(mm.MG0), 1.0, "pl")
+summary["layers"]["rr"]["parts"][-1]["alt"] = "raw"
+M_sys = mm.W - 5 * np.log10(sys_d[mem] * 100) + LAM * mm.c0
+add_part("rr", galcen(mm.l, mm.b, sys_d[mem]), code_bprp(mm.c0), code_mag(M_sys), 1.0, "pl")
+summary["layers"]["rr"]["parts"][-1]["alt"] = "sys"
+dw = [r for r in sys_info if r[0] in {d[0] for d in DSPH}]
+if dw:
+    rd = {d[0]: d for d in DSPH}
+    cc = SkyCoord(ra=[rd[r[0]][1] for r in dw] * u.deg, dec=[rd[r[0]][2] for r in dw] * u.deg).galactic
+    xyz = galcen(cc.l.deg, cc.b.deg, [r[2] for r in dw])
+    summary["dwarfs"] = [[r[0], *p.round(3).tolist(), r[1]] for r, p in zip(dw, xyz)]
+dc = dc.reset_index(drop=True)
+cm_, cd_, cinfo = mc_settle(dc, {"LMC": 0.6, "SMC": None})   # the SMC's young population really is ~10-20 kpc deep along the line of sight
+print("DCEP Magellanic settling:", cinfo)
+cmeta = dict(weight=1.0, tracer=True, n_mc=int(dc.mc.sum()), fits={k: v for k, v in fit_cp.items() if k.startswith("DCEP")}, mc_settle=cinfo)
+x = dc[~cm_]; add_part("cep", galcen(x.l, x.b, x.dist), code_bprp(x.c0), code_mag(x.MG0), 1.0, "pl", cmeta)
+x = dc[cm_]; add_part("cep", galcen(x.l, x.b, x.dist), code_bprp(x.c0), code_mag(x.MG0), 1.0, "pl")
+summary["layers"]["cep"]["parts"][-1]["alt"] = "raw"
+Mx = x.W - 5 * np.log10(cd_[cm_] * 100) + LAM * x.c0
+add_part("cep", galcen(x.l, x.b, cd_[cm_]), code_bprp(x.c0), code_mag(Mx), 1.0, "pl")
+summary["layers"]["cep"]["parts"][-1]["alt"] = "sys"
 
 # ---------- globular clusters: DR4 proper-motion members placed at the catalogue distance ----------
 cat = pd.read_csv(f"{W}/ext/gc_orbits.txt", sep=r"\s+", comment="#", header=None, usecols=range(13))
@@ -328,12 +420,7 @@ m = pd.read_csv(f"{W}/mc_s.csv")
 m = m[~m.source_id.isin(var_ids)]
 L = m[m.probability_lmc > 0.9].copy(); S = m[m.probability_smc > 0.9].copy()
 # LMC as an inclined disc (van der Marel & Cioni 2001: i = 34.7 deg, line-of-nodes PA = 122.5 deg)
-ra0, de0, inc, th = np.radians(81.28), np.radians(-69.78), np.radians(34.7), np.radians(122.5)
-ra, de = np.radians(L.ra.values), np.radians(L.dec.values)
-cosr = np.cos(de) * np.cos(de0) * np.cos(ra - ra0) + np.sin(de) * np.sin(de0)
-rho = np.arccos(np.clip(cosr, -1, 1))
-phi = np.arctan2(np.cos(de) * np.sin(ra - ra0), np.sin(de) * np.cos(de0) - np.cos(de) * np.sin(de0) * np.cos(ra - ra0))
-L["dist"] = D_LMC * np.cos(inc) / (np.cos(inc) * np.cos(rho) - np.sin(inc) * np.sin(rho) * np.sin(phi - th))
+L["dist"] = lmc_geo(L.ra.values, L.dec.values)
 S["dist"] = D_SMC
 L["E"] = 0.12; S["E"] = 0.06          # mean reddening E(BP-RP) of the LMC / SMC (E(B-V) ~ 0.09 / 0.045)
 mc = pd.concat([L, S])

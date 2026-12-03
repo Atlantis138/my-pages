@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>宇宙网专题</title>
+<meta name="description" content="以银河系为中心，用真实巡天数据看见星系群、超星系团、长城、空洞、巨引源、重子声学振荡与宇宙网。">
+<style>
+:root{--bg:#070b14;--card:#0e1420;--ink:#e8ecf2;--muted:#9aa5b5;--faint:#5d6879;--line:#1f2938;--accent:#f2c46d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.8 "PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Microsoft YaHei",system-ui,sans-serif}
+main{max-width:920px;margin:0 auto;padding:40px 18px 80px}
+.back{font-size:14px;color:var(--muted);text-decoration:none}
+.back:hover{color:var(--accent)}
+h1{font-family:"Songti SC","STSong","Noto Serif CJK SC","Noto Serif SC",serif;font-size:clamp(32px,6vw,48px);margin:18px 0 2px;letter-spacing:.05em}
+.en{color:var(--muted);font-style:italic;margin:0}
+.lead{margin:18px 0 8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:10px;margin:22px 0 34px}
+.fact{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--card)}
+.fact b{display:block;font-size:22px;color:var(--accent);font-variant-numeric:tabular-nums;line-height:1.3}
+.fact span{font-size:13px;color:var(--muted)}
+.cards{list-style:none;margin:0;padding:0;display:grid;gap:16px}
+.cards a{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:0;text-decoration:none;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;transition:border-color .15s,transform .15s}
+.cards a:hover{border-color:var(--accent);transform:translateY(-2px)}
+.cards img{width:100%;height:100%;object-fit:cover;display:block;min-height:260px;background:#03050a}
+.cards .tx{padding:20px 22px}
+.tag{font-size:12px;color:var(--accent);letter-spacing:.12em}
+.cards h2{margin:4px 0 8px;font-size:22px}
+.cards p{margin:0;color:var(--muted);font-size:14.5px}
+@media (max-width:640px){.cards a{grid-template-columns:1fr}.cards img{min-height:0;aspect-ratio:16/10}}
+footer{margin-top:44px;font-size:12px;color:var(--faint)}
+</style>
+</head>
+<body>
+<main>
+<a class="back" href="../">← My Pages</a>
+<h1>宇宙网专题</h1>
+<p class="en">The cosmic web, from the Local Group to the cosmic microwave background</p>
+<p class="lead">星系群与超星系团、长城与空洞、巨引源、重子声学振荡、宇宙纤维——这些名字常在科普里出现，却很少能被亲眼“看到”。本专题把几个公开巡天测到红移的数百万个真实星系，统一换算到以银河系为中心的同一个三维空间里，从本星系群一直延伸到宇宙微波背景。人类的巡天还没有覆盖全部天区，拼起来的宇宙有缺口、有接缝，但露出的这一角已经足够壮丽。</p>
+
+<div class="facts">
+  <div class="fact"><b>650 万</b><span>图中的星系与类星体（抽样自约 1000 万）</span></div>
+  <div class="fact"><b>12 份</b><span>星表与数据集：从直接测距到 DESI DR1</span></div>
+  <div class="fact"><b>10<sup>6</sup>–10<sup>10</sup> 光年</b><span>可连续缩放的尺度范围</span></div>
+  <div class="fact"><b>147 Mpc</b><span>本专题从 DESI 亮红星系测得的 BAO 峰</span></div>
+</div>
+
+<ul class="cards">
+  <li><a href="map3d/">
+    <img src="map3d/preview.jpg?v=20261204a" alt="三维宇宙地图预览：SDSS 与 DESI 星系切片中的宇宙网与斯隆长城" loading="lazy">
+    <div class="tx"><span class="tag">三维 · 交互</span><h2>三维宇宙地图</h2>
+    <p>本星系群与近邻星系按直接测距摆放；2M++ 覆盖全天的近邻宇宙，几千万光年内用 Cosmicflows-4 测距改正本动速度；SDSS 与 DESI 的数百万个星系勾出宇宙网，再远是 BOSS、DESI 的亮红星系、发射线星系与类星体，最外层是 Planck 的宇宙微波背景。可切换“上帝之指”改正、以超星系面为水平面、只看一层的“切片”，叠加宇宙纤维脊线、DESI 空洞、由 2M++ 算出的超星系团轮廓和重子声学振荡标尺。附十四站导览，沙盘与漫游两种操作方式。</p></div>
+  </a></li>
+</ul>
+
+<footer>数据：2M++（Lavaux &amp; Hudson 2011），2MASS 红移巡天（Huchra 等 2012），Cosmicflows-4（Tully 等 2023），Karachentsev 等（2013），McConnachie（2012），SDSS DR12 星系群与纤维（Tempel 等 2014、2017），SDSS DR17，DESI DR1（DESI Collaboration 2025），Planck 2018。星表经 VizieR（CDS）、SkyServer、DESI 与 IRSA 公开数据服务获取。姊妹专题：<a href="../gaia-dr4/" style="color:var(--muted)">盖亚 DR4 · 三维银河</a>。</footer>
+</main>
+</body>
+</html>

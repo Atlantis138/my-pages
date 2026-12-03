@@ -57,7 +57,7 @@ def code_mag(M):  # absolute mag in [-10, 16] -> 255..0 (brighter = larger)
     return np.clip(np.round((16 - np.nan_to_num(M, nan=8.0)) / 26 * 255), 0, 255).astype(np.uint8)
 
 
-METHODS = ["parallax", "gspphot", "pl", "geometry", "cluster"]   # distance method of a part
+METHODS = ["parallax", "gspphot", "pl", "geometry", "cluster", "hip"]   # distance method of a part
 
 
 def add_part(layer, xyz, c, m, weight, method, meta=None):
@@ -353,10 +353,89 @@ E = d.ebpminrp.fillna(0).clip(lower=0)
 groups.append(("hot", d.l, d.b, 1 / pc, teff_bprp(d.teff), d.phot_g_mean_mag - AG_E * E + 5 * np.log10(pc / 100), 1.0, "parallax"))
 hot_ids = set(d.source_id)
 
+# ---------- naked-eye stars: every star brighter than G = 7, one point each ----------
+# Gaia DR4 (gaia_source, plus bright_source_astrometry for the very brightest), aligned with Hipparcos (new reduction, van Leeuwen 2007)
+# through the official cross-matches (gaiadr3.hipparcos2_best_neighbour -> gaiadr4.dr3_neighbourhood). Each star takes the more precise
+# of its Gaia and Hipparcos parallaxes; stars missing from Gaia (too bright) come from Hipparcos alone, with G and BP-RP from V and B-V.
+# Observed magnitudes and colours are kept (no extinction correction), so that seen from the Sun the layer is the real night sky.
+# The random samples below drop every star brighter than G_BRIGHT (they are all here), so layers stay disjoint.
+G_BRIGHT = 7.0
+gb = num(pd.read_csv(f"{W}/bright/gaia_bright.csv"), ["l", "b", "ra", "dec", "parallax", "parallax_error", "tentative_parallax_bias",
+                                                      "ruwe", "phot_g_mean_mag", "bp_rp"])
+hp = pd.read_csv(f"{W}/bright/hip_bright.csv", dtype={"dr3_id": "Int64", "dr4_id": "Int64"})   # exact 64-bit ids (floats would round them)
+bsa = pd.read_csv(f"{W}/bright/bsa.csv", dtype={"matched_source_id": "Int64"})
+hp["pm_ok"] = hp.probable_match.astype(str).str.lower().isin(["true", "1", "t"])
+hu = hp.drop_duplicates("hip").dropna(subset=["hra", "hde", "vmag"]).copy()   # (a few Hipparcos entries have no position)
+bv = hu.b_v.fillna(0.6)
+hu["Gest"] = hu.vmag - 0.01760 - 0.006860 * bv - 0.1732 * bv ** 2           # Riello et al. (2021): Johnson V, B-V -> G
+hu["Cest"] = np.interp(bv, [-0.35, 0.0, 0.5, 1.0, 1.5, 2.0], [-0.5, 0.0, 0.66, 1.25, 1.95, 2.75])
+# 1) official cross-match; 2) for Hipparcos stars it misses (many of the brightest), the nearest Gaia star within 60" (proper motions
+# over 26 years) of similar brightness; 3) Hipparcos stars with no Gaia counterpart at all are added from Hipparcos alone
+xm = hp[hp.dr4_id.notna()].sort_values(["pm_ok", "d4_dist"], ascending=[False, True]).drop_duplicates("dr4_id").drop_duplicates("hip")
+link = dict(zip(xm.hip, xm.dr4_id.astype("int64")))
+rest = hu[~hu.hip.isin(link)]
+c1 = SkyCoord(ra=rest.hra.values * u.deg, dec=rest.hde.values * u.deg); c2 = SkyCoord(ra=gb.ra.values * u.deg, dec=gb.dec.values * u.deg)
+idx, sep, _ = c1.match_to_catalog_sky(c2)
+pos = (sep.arcsec < 60) & (np.abs(gb.phot_g_mean_mag.values[idx] - rest.Gest.values) < 1.0)
+taken = set(link.values())
+for hip_, sid in zip(rest.hip.values[pos], gb.source_id.values[idx][pos]):
+    if int(sid) not in taken: link[hip_] = int(sid); taken.add(int(sid))
+n_pos = int(pos.sum())
+hx = hu.set_index("hip")
+inv = pd.DataFrame({"source_id": list(link.values()), "hip": list(link.keys())})
+inv = inv.join(hx[["vmag", "hplx", "e_hplx"]], on="hip")
+g = gb[(gb.phot_g_mean_mag < G_BRIGHT) & ~gb.source_id.isin(var_ids | gc_ids | hot_ids)].copy()
+g = g.merge(inv, on="source_id", how="left")
+g["plx"] = plx_corr(g); g["eplx"] = g.parallax_error
+bs = bsa.dropna(subset=["matched_source_id", "parallax"]).drop_duplicates("matched_source_id").set_index("matched_source_id")
+k = g.source_id.isin(bs.index)
+if k.any():   # the dedicated bright-star astrometry, where it is more precise
+    bp_, be_ = bs.parallax.reindex(g.source_id[k]).values, bs.parallax_error.reindex(g.source_id[k]).values
+    better = np.isnan(g.loc[k, "eplx"].values) | (be_ < g.loc[k, "eplx"].values)
+    ix = g.index[k.values][better]; g.loc[ix, "plx"] = bp_[better]; g.loc[ix, "eplx"] = be_[better]
+fg = np.where(g.plx > 0, g.eplx / g.plx, np.inf); fh = np.where(g.hplx > 0, g.e_hplx / g.hplx, np.inf)
+use_h = fh < fg
+g["P"] = np.where(use_h, g.hplx, g.plx); g["eP"] = np.where(use_h, g.e_hplx, g.eplx); g["meth"] = np.where(use_h, "hip", "parallax")
+g["G"] = g.phot_g_mean_mag; g["C"] = g.bp_rp
+ho = hu[~hu.hip.isin(link) & (hu.Gest < G_BRIGHT)].copy()
+hs = SkyCoord(ra=ho.hra.values * u.deg, dec=ho.hde.values * u.deg).galactic
+ho["l"] = hs.l.deg; ho["b"] = hs.b.deg; ho["P"] = ho.hplx; ho["eP"] = ho.e_hplx; ho["meth"] = "hip"; ho["source_id"] = -ho.hip
+ho["G"] = ho.Gest; ho["C"] = ho.Cest
+cols = ["source_id", "hip", "l", "b", "P", "eP", "G", "C", "meth"]
+br = pd.concat([g[cols], ho[cols]], ignore_index=True)
+bad = ~(br.P > 0) | ~(br.eP > 0)
+print(f"bright: {len(g):,d} Gaia stars (Hipparcos-linked {int(g.hip.notna().sum()):,d}, {n_pos} of them by position; Hipparcos parallax used for "
+      f"{int(use_h.sum()):,d}) + {len(ho):,d} from Hipparcos alone; {int(bad.sum())} without any parallax dropped", flush=True)
+br = br[~bad].reset_index(drop=True)
+# distance: 1/parallax; a parallax that is not significant (S/N < 3) only bounds the distance from below -- use 1 / (3 sigma)
+snr = br.P / br.eP
+pmas = np.where(snr >= 3, br.P, 3 * br.eP)
+br["d"] = np.clip(1 / np.maximum(pmas, 0.05), 0.0013, 20.0)         # kpc
+br["M"] = br.G - 5 * np.log10(br.d * 100)
+print(f"bright: {len(br):,d} stars, {int((snr < 3).sum())} with parallax S/N < 3", flush=True)
+for meth in ("parallax", "hip"):
+    x = br[br.meth == meth]
+    add_part("br", galcen(x.l, x.b, x.d), code_bprp(x.C), code_mag(x.M), 1.0, meth, dict(g_limit=G_BRIGHT, n_gaia=int(len(g)), n_hip_only=int(len(ho))))
+br_ids = set(br.source_id)
+# names of the brightest stars, placed where the layer puts them
+STARS = {32349: "天狼星", 30438: "老人星", 71683: "南门二", 69673: "大角星", 91262: "织女星", 24608: "五车二", 24436: "参宿七", 37279: "南河三",
+         7588: "水委一", 27989: "参宿四", 68702: "马腹一", 97649: "牛郎星", 60718: "十字架二", 21421: "毕宿五", 65474: "角宿一", 80763: "心宿二",
+         37826: "北河三", 113368: "北落师门", 102098: "天津四", 49669: "轩辕十四", 11767: "北极星"}
+hv = hx
+summary["stars"] = []
+for hip, name in STARS.items():
+    r = br[br.hip == hip]
+    if len(r): l_, b_, d_ = r.l.iloc[0], r.b.iloc[0], r.d.iloc[0]
+    elif hip in hv.index and hv.hplx[hip] > 0:
+        s_ = SkyCoord(ra=hv.hra[hip] * u.deg, dec=hv.hde[hip] * u.deg).galactic; l_, b_, d_ = s_.l.deg, s_.b.deg, 1 / hv.hplx[hip]
+    else: print("no position for", name); continue
+    summary["stars"].append([name, *galcen([l_], [b_], [d_])[0].round(5).tolist(), round(float(hv.vmag[hip]), 2) if hip in hv.index else 1.0])
+print("named stars:", len(summary["stars"]), flush=True)
+
 d = num(load("disk"), ["random_index", "l", "b", "parallax", "parallax_error", "tentative_parallax_bias", "ruwe",
                        "phot_g_mean_mag", "bp_rp", "teff", "ebpminrp", "distance_gspphot"])
 d = d[d.parallax.notna() | d.distance_gspphot.notna()]
-d = d[~d.source_id.isin(var_ids | gc_ids | hot_ids)]
+d = d[~d.source_id.isin(var_ids | gc_ids | hot_ids | br_ids) & ~(d.phot_g_mean_mag < G_BRIGHT)]
 pc = plx_corr(d); poe = pc / d.parallax_error
 E = d.ebpminrp.fillna(0).clip(lower=0)
 good = (poe > 10) & (d.ruwe < 1.4) & (pc > 0)
@@ -435,8 +514,15 @@ summary["sun"] = galcen([0], [0], [1e-6])[0].round(4).tolist()
 # label anchors (galactic l, b in deg, distance in kpc)
 _pl = {"lmc": SkyCoord(ra=81.28 * u.deg, dec=-69.78 * u.deg).galactic, "smc": SkyCoord(ra=13.19 * u.deg, dec=-72.83 * u.deg).galactic}
 places = {"lmc": (_pl["lmc"].l.deg, _pl["lmc"].b.deg, D_LMC), "smc": (_pl["smc"].l.deg, _pl["smc"].b.deg, D_SMC),
-          "orion": (206.0, -17.0, 0.40), "carina": (287.6, -0.6, 2.35), "cygnus": (80.2, 0.8, 1.70), "scocen": (330.0, 15.0, 0.13)}
-summary["places"] = {k: galcen([v[0]], [v[1]], [v[2]])[0].round(3).tolist() for k, v in places.items()}
+          "orion": (206.0, -17.0, 0.40), "carina": (287.6, -0.6, 2.35), "cygnus": (80.2, 0.8, 1.70), "scocen": (330.0, 15.0, 0.13),
+          "pleiades": (166.57, -23.52, 0.1358)}
+summary["places"] = {k: galcen([v[0]], [v[1]], [v[2]])[0].round(4).tolist() for k, v in places.items()}
+# well-known H II regions for the optional pink sketch (l, b in deg, distance and rough diameter in kpc; literature values)
+NEB = [("猎户座大星云", 209.01, -19.38, 0.39, 0.012), ("船底座星云", 287.6, -0.65, 2.35, 0.06), ("礁湖星云", 6.05, -1.33, 1.25, 0.03),
+       ("鹰状星云", 16.95, 0.79, 1.74, 0.025), ("欧米伽星云", 15.06, -0.67, 1.98, 0.02), ("北美洲星云", 85.6, -0.75, 0.795, 0.03),
+       ("玫瑰星云", 206.3, -2.07, 1.5, 0.035), ("加利福尼亚星云", 160.6, -12.4, 0.45, 0.02), ("心脏星云", 134.7, 0.9, 2.1, 0.05),
+       ("蜘蛛星云", 279.47, -31.67, 49.6, 0.25)]
+summary["nebulae"] = [[n, *galcen([l], [b], [dd])[0].round(4).tolist(), sz] for n, l, b, dd, sz in NEB]
 
 json.dump(summary, open(f"{OUT}/manifest.json", "w"), ensure_ascii=False, separators=(",", ":"))
 print(json.dumps({k: v.get("fits") for k, v in summary["layers"].items() if "fits" in v}, indent=1))

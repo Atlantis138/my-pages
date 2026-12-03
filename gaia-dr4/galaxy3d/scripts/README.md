@@ -18,7 +18,12 @@ mkdir -p ext && curl -o ext/gc_orbits.txt https://people.smp.uq.edu.au/HolgerBau
 curl -o ext/mwgc.dat https://physics.mcmaster.ca/~harris/mwgc.dat
 python gc_members.py ext/gc_orbits.txt gc  # 每团随机取至多 3000 颗
 python gc_counts.py ext/gc_orbits.txt gc   # 达到上限的星团补查完整成员数，写入 gc/counts.csv
-# 3. 生成浏览器用的二进制分块与 manifest.json
+# 3. 肉眼亮星（G < 7）：Gaia 亮星、亮星专用天体测量表、依巴谷星表及官方交叉匹配
+mkdir -p bright
+python tap.py bright_gaia.sql bright/gaia_bright.csv   # gaia_source 中 G < 7.2
+python tap.py bright_bsa.sql  bright/bsa.csv           # bright_source_astrometry
+python tap.py bright_hip.sql  bright/hip_bright.csv    # 依巴谷 V < 7.5，经 DR3 最佳邻居 → DR4 邻域表连到 DR4 source_id
+# 4. 生成浏览器用的二进制分块与 manifest.json
 python build_galaxy.py . ../data
 ```
 
@@ -40,6 +45,12 @@ python build_galaxy.py . ../data
   - 每层由若干 part 组成，同一 part 内的点有相同的权重（每点代表的星数）和测距方法（parallax / gspphot / pl / cluster / geometry）。
   - 以 RR 天琴变星的周光距离为标尺，GSP-Phot 距离在 4 kpc 内偏差 1–2%，更远处系统性偏短（10–20 kpc 偏短约 20%，麦哲伦云成员被放到约 8 kpc），所以截在 4 kpc。
   - 构建时还用 ① 组画出图例用的小赫罗图 `hrd_legend.png`，分类边界多边形写进 manifest 的 `hrd` 字段。
+- **肉眼亮星（br 层）**：G < 7 的星每颗一个点，不进随机样本（样本里剔除这些 source_id 和 G < 7 的星）。
+  - 依巴谷星优先用官方交叉匹配（DR3 `hipparcos2_best_neighbour` → DR4 `dr3_neighbourhood`），没有的再按 60″ 内、|ΔG| < 1 位置匹配。source_id 必须按 Int64 读入，按浮点读会丢精度、匹配数减半。
+  - 视差取 Gaia 与依巴谷（van Leeuwen 2007）中相对误差小的一个；信噪比 < 3 时距离取 1/(3σ)，并截在 1.3 pc – 20 kpc。
+  - Gaia 测不了的最亮星（天狼星、织女星、心宿二等 138 颗）用依巴谷的位置与视差，G 由 V 和 B−V 换算（Riello et al. 2021），BP−RP 由 B−V 插值。
+  - 保留**观测**颜色与视星等推得的绝对星等（不扣红化），让“肉眼”模式下看到的颜色与夜空一致。part 按测距方法分为 parallax 与 hip。
+  - manifest 的 `stars` 是 21 颗命名亮星（名称、位置、V 星等），`nebulae` 是十个著名电离氢区的示意（名称、位置、大小，文献距离），`places.pleiades` 是昴星团。
 - **变星归位**：球状星团（Baumgardt 星表）与经典矮星系中，天球位置、自行与大致距离相符的 RR 天琴变星，以及大、小麦哲伦云的 RR 天琴变星与造父变星，各写两份 part：`alt: "raw"`（单星周光距离）与 `alt: "sys"`（星团 / 矮星系：成员周光距离中位数加按投影大小缩小的纵深；麦哲伦云：几何模型加截断、缩小的残差，见 `mc_settle()`）。浏览器按“变星归位”开关二选一。星团与矮星系的中位距离与文献相符到几个百分点，列在 manifest 的 `systems` 字段。
 - **本征颜色与光度**：
   - 普通恒星用 DR4 的 E(BP−RP) 扣除红化，A_G = 1.90 E(BP−RP)。
@@ -49,6 +60,8 @@ python build_galaxy.py . ../data
 - **数据格式**：每颗星 8 字节，依次是 int16 ×3（在本 part 包围盒内量化的位置）、uint8 本征颜色码、uint8 绝对星等码。manifest 的 `layers.<层>.parts[]` 里，`w` 是每点代表的真实星数，`method` 是测距方法，`lmean` 是每点的平均光度，`files` 是分块列表。每个 part 整体随机打乱后切块：第一块 1 万条（让每层都能很快先画出来），之后每块 5 万条（400 kB），所以任意前缀都是均匀子样本，浏览器只下载点数预算需要的那几块。
 - **银盘结构示意**（前端可选图层，不是 Gaia 数据）：旋臂用 Reid et al. (2019) 表 2 的对数螺线参数，在浏览器里画到画布纹理上；银棒（半长 5 kpc、27°）与指数盘（标长 2.6 kpc）取文献典型值。
 - **两种移动方式**（`app.js` 的 navigation 一节）：“沙盘”用 OrbitControls 围绕中心旋转、缩放，双击时取光标附近已绘制星点的距离中位数作为新中心；“漫游”是无滚转的第一人称飞行（偏航 + 俯仰，视场角放宽到 68°，近处星点的最大像素尺寸同时缩小），速度为到最近地标（太阳、银心、大小麦哲伦云、人马座矮星系）距离的 0.4 倍每秒，再乘速度档。鼠标、键盘、触屏（摇杆、单指环顾、双指滑行、双击）的对应关系写在页面“数据与方法 → 操作”里。导览最后一站“从太阳看星空”进入漫游模式并缓慢扫过全天。
+- **肉眼模式与锐度**（着色器 `VS` 的 uEye 分支）：从镜头位置算每点的视星等，相对极限星等（亮度滑块，6.5 + 2.5 × 滑块值）换算成亮度；单星画成锐利的点，越亮越大并带柔光，代表多颗星的样本点画成同样锐利的小点，暗星的光叠加成银河光带。锐度滑块改变点的轮廓（高斯核宽度），亮度按总光量守恒重新缩放，核心不细于约一个像素；分布图（显著度拉满）下不做缩放，保持每点同样的峰值。
+- **标注调度**（`placeLabels()`）：每个标注有优先级与出现距离（相对太阳 `home`、相对天体本身 `obj`，或大尺度地标的近 / 远距离），每帧按优先级排序、去掉互相重叠的，再限制总数（桌面 14、手机 9）和亮星 / 星云的各自上限。
 - **前端依赖**：three.js r147 与 OrbitControls 放在 `vendor/`（自托管，国内访问 CDN 较慢）。
 
 ## 发布

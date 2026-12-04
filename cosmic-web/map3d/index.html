@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>宇宙网 · 三维宇宙地图</title>
 <meta name="description" content="以银河系为中心，用 2M++、Cosmicflows-4、SDSS、BOSS 与 DESI 等巡天的数百万个真实星系红移，把星系群、超星系团、长城、空洞与宇宙网放回三维空间，一直延伸到宇宙微波背景。">
-<link rel="stylesheet" href="style.css?v=20261204c">
+<link rel="stylesheet" href="style.css?v=20261204d">
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -88,14 +88,10 @@
     </label>
     <label class="row">亮度 <span class="rng"><input id="exposure" type="range" min="-2" max="2" step="0.05" value="0"><output id="expVal">×1.0</output></span></label>
     <label class="row" title="星点的轮廓：向左是柔和的光斑，向右是锐利的点；总亮度不变">锐度 <span class="rng"><input id="sharp" type="range" min="0" max="1" step="0.05" value="0.6"><output id="sharpVal">锐利</output></span></label>
-    <label class="row chk" title="只显示穿过银河系的一层星系，像经典的巡天“切片图”：所有巡天的观测锥都以银河系为顶点，切片总能切到它们。三维点云叠在一起时，纤维和空洞会被前后的星系填平；切片能让它们清楚地显现出来"><input id="slab" type="checkbox"> 切片：只看穿过银河系的一层</label>
-    <div class="ctl slabOnly"><span>切面</span>
-      <select id="slabPlane" aria-label="切面">
-        <option value="eq">天赤道面（SDSS 经典切片）</option><option value="sg">超星系面</option><option value="gal">银道面（遮挡带！）</option><option value="view">过银河系与画面中心</option>
-      </select></div>
-    <label class="row slabOnly" title="以一条穿过银河系、位于切面内的直线为轴转动切面：天赤道面绕北银冠观测锥的中轴转，可依次扫过锥形的各个截面">绕轴转动 <span class="rng"><input id="slabTilt" type="range" min="-90" max="90" step="1" value="0"><output id="tiltVal">0°</output></span></label>
+    <div class="ctl" title="只显示穿过银河系的一层星系，像经典的巡天“切片图”：所有巡天的观测锥都以银河系为顶点，切片总能切到它们。三维点云叠在一起时，纤维和空洞会被前后的星系填平；切片能让它们清楚地显现出来"><span>切片</span>
+      <div class="seg" id="slabSeg" role="group" aria-label="切片"><button data-k="eq" title="沿天赤道切开：SDSS 与 DESI 的经典切片，正好穿过北银冠观测锥的中线">天赤道切片</button><button data-k="view" title="穿过银河系与画面中心、尽量正对屏幕的切片">画面视角切片</button></div></div>
     <label class="row slabOnly" title="切片的厚度是固定的长度，不随移动和缩放改变">切片厚度 <span class="rng"><input id="slabW" type="range" min="0" max="1" step="0.01" value="0.56"><output id="slabVal"></output></span></label>
-    <div class="row slabOnly sl2"><span class="hint" style="margin:0">切面固定在空间中、总穿过银河系；距离圈画在切面内</span><button id="slabAlign" class="linkish" title="改用穿过银河系与画面中心、尽量正对屏幕的切面">对准画面</button></div>
+    <p class="hint slabOnly" style="margin-top:0">切片总穿过银河系，固定在空间中；再点一次按钮即关闭</p>
     <label class="row chk" title="星系团里的星系各自在团内高速运动，红移把它们沿视线拉成指向我们的“上帝之指”。勾选时按星系群把它们收回团内（星系群表来自各巡天团队）"><input id="sys" type="checkbox" checked> 消除“上帝之指”</label>
     <label class="row chk" title="超星系坐标：以本超星系团所在的平面为水平面。银道坐标：以银河系的盘面为水平面"><input id="sgf" type="checkbox"> 以超星系面为水平面</label>
     <label class="row chk"><input id="rings" type="checkbox" checked> 距离参考圈</label>
@@ -160,6 +156,6 @@
 <noscript><p class="nojs">本页需要 JavaScript 与 WebGL。</p></noscript>
 <script src="vendor/three.min.js?v=0.147.0"></script>
 <script src="vendor/OrbitControls.js?v=0.147.0"></script>
-<script src="app.js?v=20261204c"></script>
+<script src="app.js?v=20261204d"></script>
 </body>
 </html>

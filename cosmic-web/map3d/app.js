@@ -6,7 +6,7 @@
  */
 (function () {
   'use strict';
-  var VER = '20261204a';
+  var VER = '20261204b';
   var DATA = 'data/';
   var $ = function (id) { return document.getElementById(id); };
   var isMobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760;
@@ -710,7 +710,8 @@
   }
   ['iso', 'fil', 'baoCb', 'cmbCb', 'zoa', 'voidCb'].forEach(function (id) { $(id).onchange = overlays; });
   $('rings').onchange = function () { dirty(); };
-  $('slab').onchange = function () { slabUI(); dirty(); };
+  $('slab').onchange = function () { if (slabCb.checked) alignSlab(); slabUI(); dirty(); };
+  $('slabAlign').onclick = function () { alignSlab(); };
   $('slabW').oninput = function () { slabUI(); dirty(); };
   $('sys').onchange = function () { st.sys = this.checked; allocate(); capFig(tourIdx >= 0 ? TOUR[tourIdx].fig : null); };
   $('sgf').onchange = function () { setFrame(this.checked ? 'sg' : 'gal'); };
@@ -858,6 +859,7 @@
     if (!v.raw) rawByView = false; setMode('orbit', true); lookTween = null; nav.vel.set(0, 0, 0);
     setFrame(v.fr || 'gal');
     var tc = viewCam(v);
+    if (v.slab) slabN.copy(tc.t).sub(tc.c).normalize().applyQuaternion((v.fr === 'sg' ? Q_SG : Q_GAL).clone().invert());
     if (instant) { setFrame(v.fr || 'gal', true); tc = viewCam(v); controls.target.copy(tc.t); camera.position.copy(tc.c); camera.lookAt(controls.target); tween = null; }
     else tween = { t0: controls.target.clone(), c0: camera.position.clone(), t1: tc.t, c1: tc.c, s: performance.now(), d: 2600 };
     dirty();
@@ -962,7 +964,8 @@
       if (!c.vis) { c.el.style.opacity = 1; c.el.style.pointerEvents = c.go ? 'auto' : 'none'; c.vis = true; }
     }
   }
-  var lastT = 0, hudT = 0, slabCb = $('slab');
+  var lastT = 0, hudT = 0, slabCb = $('slab'), slabN = new THREE.Vector3(0, 0, 1);
+  function alignSlab() { camera.getWorldDirection(slabN).applyQuaternion(world.quaternion.clone().invert()).normalize(); dirty(); }
   function slabK() { return 0.004 * Math.pow(62.5, +$('slabW').value); }
   function slabUI() {
     document.body.classList.toggle('slab', slabCb.checked);
@@ -986,10 +989,13 @@
     if (Math.abs(camera.near / nr - 1) > 0.5 || camera.far < fr * 0.5) { camera.near = nr; camera.far = fr; camera.updateProjectionMatrix(); }
     scaleFades(s);
     if (slabCb.checked) {
+      // the slice is fixed in space (its orientation is set when a view or the slice is switched on, or with 对准视线),
+      // so rotating the view shows it from the side instead of sweeping it through the data like a searchlight;
+      // during a camera flight its thickness is already the one of the destination
       qInv.copy(world.quaternion).invert();
-      camera.getWorldDirection(tmp).applyQuaternion(qInv);
-      SLAB.n.value.copy(tmp); SLAB.d.value = controls.target.clone().applyQuaternion(qInv).dot(tmp);
-      SLAB.w.value = slabK() * (nav.mode === 'fly' ? camera.position.distanceTo(controls.target) : s);
+      SLAB.n.value.copy(slabN); SLAB.d.value = controls.target.clone().applyQuaternion(qInv).dot(slabN);
+      var ss = tween ? tween.c1.distanceTo(tween.t1) : nav.mode === 'fly' ? camera.position.distanceTo(controls.target) : s;
+      SLAB.w.value = slabK() * ss;
     } else SLAB.w.value = 0;
     SLAB.f.value = nav.mode === 'fly' ? Math.max(focusR(), 0.01) : s;
     var ak = autoExposure(s); if (Math.abs(ak / autoK - 1) > 0.02) { autoK = ak; applyGains(); }

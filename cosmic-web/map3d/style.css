@@ -223,6 +223,7 @@ dialog#about svg.bao{max-width:420px;margin:10px 0}
   #zoomRail button{padding:3px 4px;font-size:12px;min-width:36px}
   #caption{max-height:42vh}
 }
-body:not(.slab) #slabRow{display:none}
+body:not(.slab) #slabRow,body:not(.slab) #slabRow2{display:none}
+#slabRow2{white-space:normal}
 .lb.gal,.lb.mw{margin-left:7px}
 .lb.gal::before,.lb.mw::before{display:none}

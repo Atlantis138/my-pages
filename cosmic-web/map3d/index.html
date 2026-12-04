@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>宇宙网 · 三维宇宙地图</title>
 <meta name="description" content="以银河系为中心，用 2M++、Cosmicflows-4、SDSS、BOSS 与 DESI 等巡天的数百万个真实星系红移，把星系群、超星系团、长城、空洞与宇宙网放回三维空间，一直延伸到宇宙微波背景。">
-<link rel="stylesheet" href="style.css?v=20261204b">
+<link rel="stylesheet" href="style.css?v=20261204c">
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -43,6 +43,7 @@
 </div>
 
 <div id="zoomRail" role="group" aria-label="尺度">
+  <button id="homeBtn" title="把银河系移回画面中心（保持距离与方向）" aria-label="以银河系为中心">⊙</button>
   <button data-z="lg" title="本星系群：约 300 万光年">10<sup>6</sup></button>
   <button data-z="lv" title="近邻星系：约 3000 万光年">10<sup>7</sup></button>
   <button data-z="virgo" title="本超星系团：约 3 亿光年">10<sup>8</sup></button>
@@ -69,7 +70,6 @@
     <label class="row chk" title="DESIVAST（DESI DR1 空洞星表）中 VoidFinder 找出的 3765 个空洞，画成淡蓝色的雾"><input id="voidCb" type="checkbox"> 宇宙空洞（DESI）</label>
     <label class="row chk" title="2M++ 星系的 K 波段光度密度，经选择效应改正、5 Mpc 高斯平滑，画出密度为平均 2.5 倍与 5 倍的等值面"><input id="iso" type="checkbox"> 超星系团轮廓（2M++ 密度）</label>
     <label class="row chk" title="银道面附近 ±8° 内，银河系本身的尘埃与恒星挡住了河外星系：这里的星系大多没有被巡天测到"><input id="zoa" type="checkbox"> 银道遮挡带</label>
-    <label class="row chk" title="以 DESI 亮红星系实测相关函数峰值为半径的球：重子声学振荡留下的标准尺"><input id="baoCb" type="checkbox"> 重子声学振荡标尺</label>
     <label class="row chk" title="Planck 2018 SMICA 温度图，放在最后散射面的共动距离上"><input id="cmbCb" type="checkbox" checked> 宇宙微波背景</label>
   </div>
   <div class="sec">
@@ -88,9 +88,14 @@
     </label>
     <label class="row">亮度 <span class="rng"><input id="exposure" type="range" min="-2" max="2" step="0.05" value="0"><output id="expVal">×1.0</output></span></label>
     <label class="row" title="星点的轮廓：向左是柔和的光斑，向右是锐利的点；总亮度不变">锐度 <span class="rng"><input id="sharp" type="range" min="0" max="1" step="0.05" value="0.6"><output id="sharpVal">锐利</output></span></label>
-    <label class="row chk" title="只显示穿过画面中心的一层星系，像经典的巡天“切片图”。三维点云叠在一起时，纤维和空洞会被前后的星系填平；切片能让它们清楚地显现出来。切面固定在空间里，旋转时可以从侧面看它；点“对准视线”把切面转到正对屏幕"><input id="slab" type="checkbox"> 切片：只看画面中心的一层</label>
-    <label class="row" id="slabRow" title="切片的厚度随缩放变化，始终是视野大小的固定比例">切片厚度 <span class="rng"><input id="slabW" type="range" min="0" max="1" step="0.02" value="0.4"><output id="slabVal"></output></span></label>
-    <div class="row" id="slabRow2"><span class="hint" style="margin:0">切面固定在空间里，旋转可从侧面看它</span><button id="slabAlign" class="linkish" title="把切面转到正对屏幕">对准视线</button></div>
+    <label class="row chk" title="只显示穿过银河系的一层星系，像经典的巡天“切片图”：所有巡天的观测锥都以银河系为顶点，切片总能切到它们。三维点云叠在一起时，纤维和空洞会被前后的星系填平；切片能让它们清楚地显现出来"><input id="slab" type="checkbox"> 切片：只看穿过银河系的一层</label>
+    <div class="ctl slabOnly"><span>切面</span>
+      <select id="slabPlane" aria-label="切面">
+        <option value="eq">天赤道面（SDSS 经典切片）</option><option value="sg">超星系面</option><option value="gal">银道面（遮挡带！）</option><option value="view">过银河系与画面中心</option>
+      </select></div>
+    <label class="row slabOnly" title="以一条穿过银河系、位于切面内的直线为轴转动切面：天赤道面绕北银冠观测锥的中轴转，可依次扫过锥形的各个截面">绕轴转动 <span class="rng"><input id="slabTilt" type="range" min="-90" max="90" step="1" value="0"><output id="tiltVal">0°</output></span></label>
+    <label class="row slabOnly" title="切片的厚度是固定的长度，不随移动和缩放改变">切片厚度 <span class="rng"><input id="slabW" type="range" min="0" max="1" step="0.01" value="0.56"><output id="slabVal"></output></span></label>
+    <div class="row slabOnly sl2"><span class="hint" style="margin:0">切面固定在空间中、总穿过银河系；距离圈画在切面内</span><button id="slabAlign" class="linkish" title="改用穿过银河系与画面中心、尽量正对屏幕的切面">对准画面</button></div>
     <label class="row chk" title="星系团里的星系各自在团内高速运动，红移把它们沿视线拉成指向我们的“上帝之指”。勾选时按星系群把它们收回团内（星系群表来自各巡天团队）"><input id="sys" type="checkbox" checked> 消除“上帝之指”</label>
     <label class="row chk" title="超星系坐标：以本超星系团所在的平面为水平面。银道坐标：以银河系的盘面为水平面"><input id="sgf" type="checkbox"> 以超星系面为水平面</label>
     <label class="row chk"><input id="rings" type="checkbox" checked> 距离参考圈</label>
@@ -133,9 +138,9 @@
     <li><b>宇宙纤维</b>：Tempel 等（2014）用 Bisous 标记点过程在 SDSS DR8 星系中找出的 15 421 条纤维脊线。原表的坐标是 SDSS 巡天坐标下、Ω<sub>m</sub> = 0.27 的 <i>h</i><sup>−1</sup> Mpc 距离，本页逐点换回天球方向与红移再重新定位（核对：纤维点周围 3 Mpc 内的星系数是随机位置的 7 倍）。</li>
     <li><b>空洞</b>：DESIVAST（DESI DR1 空洞星表）中 VoidFinder 算法在体积完备样本（<i>M<sub>r</sub></i> &lt; −20，<i>z</i> &lt; 0.24）里找到的空洞，每个空洞是若干球的并集；本页在这些球的并集里均匀撒点，画成淡蓝色的雾。</li>
     <li><b>超星系团轮廓</b>：本页由 2M++ 自己算出：每个星系按 <i>K</i> 波段光度加权，并按 <i>K</i> 波段光度函数（Kochanek 等 2001）改正星等极限造成的缺失；在 4 Mpc 的网格上做 5 Mpc 的高斯平滑，画出光度密度为平均值 2.5 倍与 5 倍的等值面。银道遮挡带里星系缺失，那里的密度被低估。</li>
-    <li><b>重子声学振荡</b>：见下。</li>
   </ul>
-  <h3>重子声学振荡</h3>
+  <h3>附：重子声学振荡——只能统计出来的“标尺”</h3>
+  <p>重子声学振荡（BAO）不是一种看得见的结构。早期宇宙的等离子体里传播着声波，宇宙 38 万岁时声波“冻结”，在物质分布里留下一个特征间距：从任意一个星系出发，在约 4.8 亿光年处找到另一个星系的概率比别处高出几个百分点。这个差别小到单看星系分布完全看不出来，只有统计上百万对星系的间距才能显现，因此本页没有把它画进三维地图。它的价值在于是一把长度已知的“标准尺”：在不同红移处测出它看起来有多大，就能反推宇宙膨胀的历史，DESI 正是为此而建。</p>
   <p id="baoAbout"></p>
   <h3>宇宙微波背景</h3>
   <p>最外层的球面是 Planck 卫星 2018 年发布的 SMICA 温度图（±300 μK），放在最后散射面（<i>z</i> ≈ 1090）的共动距离上：在本页的宇宙学参数下约 <span id="cmbR"></span>。那是宇宙约 38 万岁时光子与物质分离的地方，也是我们原则上能用光看到的最远处。它与最远的类星体之间的大片空白，是还没有被（也几乎不可能被）星系巡天填满的部分。</p>
@@ -155,6 +160,6 @@
 <noscript><p class="nojs">本页需要 JavaScript 与 WebGL。</p></noscript>
 <script src="vendor/three.min.js?v=0.147.0"></script>
 <script src="vendor/OrbitControls.js?v=0.147.0"></script>
-<script src="app.js?v=20261204b"></script>
+<script src="app.js?v=20261204c"></script>
 </body>
 </html>

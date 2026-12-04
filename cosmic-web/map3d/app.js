@@ -6,7 +6,7 @@
  */
 (function () {
   'use strict';
-  var VER = '20261204c';
+  var VER = '20261204d';
   var DATA = 'data/';
   var $ = function (id) { return document.getElementById(id); };
   var isMobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760;
@@ -313,25 +313,21 @@
     var npole = eqVec(0, 90, 1).sub(SUN).normalize();
     // t: target (Galactic frame), c: camera offset (view frame, before fitting to the window), fr: frame (gal / sg)
     V = {
-      lg: { name: '本星系群', t: m31.clone().multiplyScalar(0.42).toArray(), c: sph(1.5, 62, 215), fr: 'gal', ex: 0, comp: 0.6 },
-      lv: { name: '近邻星系', t: [0, 0, 0], c: sph(22, 70, 200), fr: 'sg', ex: 0, comp: 0.6 },
+      lg: { name: '本星系群', t: m31.clone().multiplyScalar(0.42).toArray(), c: sph(1.5, 62, 215), fr: 'gal', ex: 0, comp: 0.1 },
+      lv: { name: '近邻星系', t: [0, 0, 0], c: sph(22, 70, 200), fr: 'sg', ex: 0, comp: 0.2 },
       virgo: { name: '本超星系团', t: virgo.clone().multiplyScalar(0.55).toArray(), c: sph(95, 64, 240), fr: 'sg', ex: 0, comp: 0.2 },
       lan: { name: '拉尼亚凯亚', t: ga.clone().multiplyScalar(0.45).toArray(), c: sph(380, 55, 230), fr: 'sg', ex: 0, comp: 0.5 },
       zoa: { name: '银道遮挡带', t: [0, 0, 0], c: sph(420, 84, 200), fr: 'gal', ex: 0, comp: 0.5 },
       sc: { name: '近邻超星系团', t: [0, 0, 0], c: sph(900, 50, 235), fr: 'sg', ex: 0, comp: 0.6 },
-      web: { name: '宇宙网', t: eqVec(185, 2, 330).toArray(), c: npole.clone().multiplyScalar(1250).add(eqVec(185, 0, 1).sub(SUN).multiplyScalar(-250)).toArray(), fr: 'gal', ex: 0, comp: 0.6, slab: 'eq', thick: 40 },
+      web: { name: '宇宙网', t: eqVec(185, 2, 330).toArray(), c: npole.clone().multiplyScalar(1250).add(eqVec(185, 0, 1).sub(SUN).multiplyScalar(-250)).toArray(), fr: 'gal', ex: 0, comp: 0.6, slab: 'eq', thick: 64 },
       fog: { name: '上帝之指', t: coma.toArray(), c: [0, 0, 0], side: coma, ex: 0, comp: 0.3, fr: 'gal', slab: 'view', thick: 20 },
-      voids: { name: '宇宙空洞', t: eqVec(185, 30, dOfZ(0.13)).toArray(), c: sph(1100, 25, 140), fr: 'gal', ex: 0, comp: 0.7, slab: 'view', thick: 46 },
+      voids: { name: '宇宙空洞', t: eqVec(185, 0, dOfZ(0.12)).toArray(), c: npole.clone().multiplyScalar(1300).add(eqVec(185, 0, 1).sub(SUN).multiplyScalar(-200)).toArray(), fr: 'gal', ex: 0, comp: 0.7, slab: 'eq', thick: 24 },
       deep: { name: '深空与类星体', t: [0, 0, 0], c: sph(26000, 58, 150), fr: 'gal', ex: 0, comp: 0.8 },
       cmb: { name: '宇宙微波背景', t: [0, 0, 0], c: sph(52000, 62, 150), fr: 'gal', ex: 0, comp: 0.8 }
     };
     // the finger-of-God view looks at Coma from the side, perpendicular to our line of sight
     var los = coma.clone().normalize(), side = new THREE.Vector3().crossVectors(los, new THREE.Vector3(0, 1, 0)).normalize();
     V.fog.c = side.multiplyScalar(70).add(new THREE.Vector3(0, 22, 0)).toArray();
-    // the void view looks face-on at the slice that holds both the void field and the RA 12h20m meridian
-    var vT = new THREE.Vector3().fromArray(V.voids.t), vN = new THREE.Vector3().crossVectors(vT, eqVec(185, 0, 1).sub(SUN)).normalize();
-    if (vN.dot(vT.clone().cross(new THREE.Vector3(0, 1, 0))) < 0) vN.negate();
-    V.voids.c = vN.multiplyScalar(1150).addScaledVector(vT.clone().normalize(), -150).toArray();
     var cmbGyr = MAN.ztab ? tOfD(MAN.cmb_r) : 13.8;
     var ALL = ['lg', 'lv', 'mpp', 'sdss', 'desi', 'boss', 'lrg', 'elg', 'qso'];
     V.lan.on = ['iso']; V.zoa.on = ['zoa', 'iso']; V.sc.on = ['iso']; V.web.on = ['fil']; V.voids.on = ['voidCb']; V.cmb.on = ['cmbCb']; V.fog.raw = true; V.deep.off = ['cmbCb'];
@@ -697,11 +693,15 @@
   }
   ['iso', 'fil', 'cmbCb', 'zoa', 'voidCb'].forEach(function (id) { $(id).onchange = overlays; });
   $('rings').onchange = function () { dirty(); };
-  $('slab').onchange = function () { if (slabCb.checked && !sliceSet) setPlane('eq'); sliceSet = true; slabUI(); dirty(); };
-  $('slabPlane').onchange = function () { setPlane(this.value); slabUI(); };
-  $('slabTilt').oninput = function () { orientSlice(); slabUI(); };
+  document.querySelectorAll('#slabSeg button').forEach(function (b) {
+    b.onclick = function () {
+      var k = b.dataset.k;
+      if (slabCb.checked && slice.kind === k) slabCb.checked = false;   // second press turns the slice off
+      else { slabCb.checked = true; setPlane(k); }
+      slabUI(); dirty();
+    };
+  });
   $('slabW').oninput = function () { slabUI(); dirty(); };
-  $('slabAlign').onclick = function () { setPlane('view'); slabUI(); };
   $('sys').onchange = function () { st.sys = this.checked; allocate(); capFig(tourIdx >= 0 ? TOUR[tourIdx].fig : null); };
   $('sgf').onchange = function () { setFrame(this.checked ? 'sg' : 'gal'); };
   $('lbls').onchange = function () { labelsEl.style.display = this.checked ? '' : 'none'; dirty(); };
@@ -848,7 +848,6 @@
     if (!v.raw) rawByView = false; setMode('orbit', true); lookTween = null; nav.vel.set(0, 0, 0);
     setFrame(v.fr || 'gal');
     var tc = viewCam(v);
-    if (v.slab) sliceSet = true;
     if (v.slab) setPlane(v.slab, new THREE.Vector3().fromArray(v.t), tc.t.clone().sub(tc.c).applyQuaternion((v.fr === 'sg' ? Q_SG : Q_GAL).clone().invert()));
     slabUI();
     if (instant) { setFrame(v.fr || 'gal', true); tc = viewCam(v); controls.target.copy(tc.t); camera.position.copy(tc.c); camera.lookAt(controls.target); tween = null; }
@@ -890,7 +889,7 @@
   addEventListener('resize', resize);
   // scale-dependent visibility: s = how far we look (orbit: distance to the target; fly: distance from the Milky Way)
   function sstep(a, b, x) { var t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
-  var deepForce = false, rawByView = false, sliceSet = false;
+  var deepForce = false, rawByView = false;
   function scaleFades(s) {
     var changed = false;
     if (deepForce && s < 800 && !tween) deepForce = false;
@@ -954,33 +953,29 @@
       if (!c.vis) { c.el.style.opacity = 1; c.el.style.pointerEvents = c.go ? 'auto' : 'none'; c.vis = true; }
     }
   }
-  // ---- slice: a plane through the Milky Way (the apex of every survey cone), of fixed thickness, fixed in space.
-  // Its orientation is one of a few reference planes (or the plane through the Milky Way and the centre of the view),
-  // turned by a chosen angle about an axis that lies in the plane and passes through the Milky Way.
-  var lastT = 0, hudT = 0, slabCb = $('slab');
-  var slice = { n0: new THREE.Vector3(0, 1, 0), ax: new THREE.Vector3(1, 0, 0), n: new THREE.Vector3(0, 1, 0) };
+  // ---- slice: a plane through the Milky Way (the apex of every survey cone), of fixed thickness, fixed in space:
+  // either the celestial equator (the classic SDSS / DESI slice) or the plane through the Milky Way and the centre of the view
+  var lastT = 0, hudT = 0, slabCb = { checked: false };
+  var slice = { kind: 'eq', n: new THREE.Vector3(0, 1, 0) };
   function thick() { return 3 * Math.pow(100, +$('slabW').value); }                       // full thickness, Mpc: 3 .. 300
   function setThick(T) { $('slabW').value = Math.log(T / 3) / Math.log(100); }
   function setPlane(kind, T, D) {
     // T: a point the plane should contain (centre of the view), D: line of sight, both in the Galactic frame
-    var n0 = new THREE.Vector3(), ax = new THREE.Vector3(), sg = MAN.sg;
-    if (kind === 'eq') { n0.copy(eqVec(0, 90, 1)).sub(SUN); ax.copy(eqVec(185, 0, 1)).sub(SUN); }      // SDSS / DESI north cap centre line
-    else if (kind === 'sg') { n0.fromArray(sg.z); ax.fromArray(sg.x); }
-    else if (kind === 'gal') { n0.set(0, 1, 0); ax.set(1, 0, 0); }
+    var n = new THREE.Vector3();
+    if (kind === 'eq') n.copy(eqVec(0, 90, 1)).sub(SUN);
     else {
       kind = 'view'; D = (D || camera.getWorldDirection(new THREE.Vector3()).applyQuaternion(world.quaternion.clone().invert())).clone().normalize();
       T = T || controls.target.clone().applyQuaternion(world.quaternion.clone().invert());
-      if (T.length() > 0.5) { ax.copy(T).normalize(); n0.copy(D).addScaledVector(ax, -D.dot(ax)); }
-      if (n0.lengthSq() < 1e-6) { n0.copy(D); ax.crossVectors(n0, Math.abs(n0.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0)); }
+      // the plane holding the Milky Way and the view centre that faces the screen most squarely
+      if (T.length() > 0.5) { var a = T.clone().normalize(); n.copy(D).addScaledVector(a, -D.dot(a)); }
+      if (n.lengthSq() < 0.02) n.copy(D);      // looking along the line from the Milky Way: just face the screen
     }
-    n0.normalize(); ax.addScaledVector(n0, -ax.dot(n0)).normalize();
-    slice.n0.copy(n0); slice.ax.copy(ax); $('slabPlane').value = kind; $('slabTilt').value = 0; orientSlice();
+    slice.n.copy(n.normalize()); slice.kind = kind; dirty();
   }
-  function orientSlice() { slice.n.copy(slice.n0).applyAxisAngle(slice.ax, +$('slabTilt').value * D2R); dirty(); }
   function slabUI() {
     document.body.classList.toggle('slab', slabCb.checked);
     $('slabVal').textContent = fmtLy(thick() * MPC_LY);
-    var t = +$('slabTilt').value; $('tiltVal').textContent = (t > 0 ? '+' : '') + t + '°';
+    document.querySelectorAll('#slabSeg button').forEach(function (b) { b.classList.toggle('on', slabCb.checked && slice.kind === b.dataset.k); });
   }
   function frame(now) {
     requestAnimationFrame(frame);

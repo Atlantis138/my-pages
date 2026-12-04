@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>宇宙网 · 三维宇宙地图</title>
 <meta name="description" content="以银河系为中心，用 2M++、Cosmicflows-4、SDSS、BOSS 与 DESI 等巡天的数百万个真实星系红移，把星系群、超星系团、长城、空洞与宇宙网放回三维空间，一直延伸到宇宙微波背景。">
-<link rel="stylesheet" href="style.css?v=20261204a">
+<link rel="stylesheet" href="style.css?v=20261204b">
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -88,8 +88,9 @@
     </label>
     <label class="row">亮度 <span class="rng"><input id="exposure" type="range" min="-2" max="2" step="0.05" value="0"><output id="expVal">×1.0</output></span></label>
     <label class="row" title="星点的轮廓：向左是柔和的光斑，向右是锐利的点；总亮度不变">锐度 <span class="rng"><input id="sharp" type="range" min="0" max="1" step="0.05" value="0.6"><output id="sharpVal">锐利</output></span></label>
-    <label class="row chk" title="只显示穿过画面中心、垂直于视线的一层星系，像经典的巡天“切片图”。三维点云叠在一起时，纤维和空洞会被前后的星系填平；切片能让它们清楚地显现出来。旋转时切面跟着转"><input id="slab" type="checkbox"> 切片：只看画面中心的一层</label>
+    <label class="row chk" title="只显示穿过画面中心的一层星系，像经典的巡天“切片图”。三维点云叠在一起时，纤维和空洞会被前后的星系填平；切片能让它们清楚地显现出来。切面固定在空间里，旋转时可以从侧面看它；点“对准视线”把切面转到正对屏幕"><input id="slab" type="checkbox"> 切片：只看画面中心的一层</label>
     <label class="row" id="slabRow" title="切片的厚度随缩放变化，始终是视野大小的固定比例">切片厚度 <span class="rng"><input id="slabW" type="range" min="0" max="1" step="0.02" value="0.4"><output id="slabVal"></output></span></label>
+    <div class="row" id="slabRow2"><span class="hint" style="margin:0">切面固定在空间里，旋转可从侧面看它</span><button id="slabAlign" class="linkish" title="把切面转到正对屏幕">对准视线</button></div>
     <label class="row chk" title="星系团里的星系各自在团内高速运动，红移把它们沿视线拉成指向我们的“上帝之指”。勾选时按星系群把它们收回团内（星系群表来自各巡天团队）"><input id="sys" type="checkbox" checked> 消除“上帝之指”</label>
     <label class="row chk" title="超星系坐标：以本超星系团所在的平面为水平面。银道坐标：以银河系的盘面为水平面"><input id="sgf" type="checkbox"> 以超星系面为水平面</label>
     <label class="row chk"><input id="rings" type="checkbox" checked> 距离参考圈</label>
@@ -154,6 +155,6 @@
 <noscript><p class="nojs">本页需要 JavaScript 与 WebGL。</p></noscript>
 <script src="vendor/three.min.js?v=0.147.0"></script>
 <script src="vendor/OrbitControls.js?v=0.147.0"></script>
-<script src="app.js?v=20261204a"></script>
+<script src="app.js?v=20261204b"></script>
 </body>
 </html>

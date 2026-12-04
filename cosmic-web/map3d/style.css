@@ -223,7 +223,9 @@ dialog#about svg.bao{max-width:420px;margin:10px 0}
   #zoomRail button{padding:3px 4px;font-size:12px;min-width:36px}
   #caption{max-height:42vh}
 }
-body:not(.slab) #slabRow,body:not(.slab) #slabRow2{display:none}
-#slabRow2{white-space:normal}
+body:not(.slab) .slabOnly{display:none!important}
+.sl2{white-space:normal}
+#slabPlane{background:#0d121c;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:3px 6px;font:inherit;font-size:12.5px;min-width:0}
+#homeBtn{font-size:16px!important;color:var(--accent)!important;border-bottom:1px solid var(--line)!important;border-radius:8px 8px 0 0!important}
 .lb.gal,.lb.mw{margin-left:7px}
 .lb.gal::before,.lb.mw::before{display:none}

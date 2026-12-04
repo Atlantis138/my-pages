@@ -6,7 +6,7 @@
  */
 (function () {
   'use strict';
-  var VER = '20261204b';
+  var VER = '20261204c';
   var DATA = 'data/';
   var $ = function (id) { return document.getElementById(id); };
   var isMobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760;
@@ -100,7 +100,7 @@
   var VS = [
     'attribute vec2 cm;',
     'uniform vec3 uLo; uniform vec3 uSpan; uniform float uSize; uniform float uK; uniform float uLum; uniform float uPx; uniform float uMinPx; uniform float uMaxPx; uniform float uCap;',
-    'uniform float uComp; uniform float uSharp; uniform float uColMode; uniform vec3 uColor; uniform sampler2D uRamp; uniform float uSel[64]; uniform float uRmax; uniform vec3 uSun; uniform float uTint; uniform vec3 uSlabN; uniform float uSlabD; uniform float uSlabW; uniform float uFocus;',
+    'uniform float uComp; uniform float uSharp; uniform float uColMode; uniform vec3 uColor; uniform sampler2D uRamp; uniform float uSel[64]; uniform float uRmax; uniform vec3 uSun; uniform float uTint; uniform vec3 uSlabN; uniform float uSlabD; uniform float uSlabW; uniform float uFocus; uniform float uFar;',
     'varying vec3 vCol; varying float vA; varying float vK;',
     'void main(){',
     '  vec3 p = uLo + (position * 0.5 + 0.5) * uSpan;',
@@ -116,13 +116,14 @@
     '  float a = uK * pow(w, uComp) * mix(1.0, clamp(L, 0.02, 30.0), uLum);',
     // a resolved galaxy (larger than the maximum dot) keeps its surface brightness instead of growing without bound
     '  if (px0 > uMaxPx) a *= sqrt(uMaxPx / px0);',
-    // slice mode: only a slab through the centre of the view, perpendicular to the line of sight
+    // slice mode: only a slab of fixed thickness through the Milky Way (the apex of every survey cone)
     '  if (uSlabW > 0.0) a *= 1.0 - smoothstep(uSlabW * 0.6, uSlabW, abs(dot(p, uSlabN) - uSlabD));',
     '  gl_PointSize = px;',
     '  vK = max(3.2, min(mix(3.2, 40.0, uSharp), px * px / 1.4));',
     '  a *= vK / 3.2;',
-    // depth cue: galaxies far behind the centre of the view fade, so that a cluster is not drowned by everything behind it
-    '  a /= 1.0 + pow(max(-mv.z, 0.0) / (uFocus * 1.8), 3.0);',
+    // depth cue: galaxies far behind the centre of the view fade, so that a cluster is not drowned by everything behind
+    // it; the floor uFar (set from 远处补偿) keeps the distant universe visible as a faint sky around close-up views
+    '  a *= max(1.0 / (1.0 + pow(max(-mv.z, 0.0) / (uFocus * 1.8), 3.0)), uFar);',
     '  vA = min(a, uCap);',
     '  vCol = uColMode > 0.5 || uTint > 0.5 ? uColor : texture2D(uRamp, vec2(cm.x, 0.5)).rgb;',
     '  if (mv.z > -1e-7) vA = 0.0;',
@@ -135,7 +136,7 @@
     '  gl_FragColor = vec4(vCol * vA * exp(-r2 * vK), 1.0);',
     '}'].join('\n');
   var SUN = new THREE.Vector3(-0.008122, 0.0000208, 0);
-  var SLAB = { n: { value: new THREE.Vector3(0, 0, 1) }, d: { value: 0 }, w: { value: 0 }, f: { value: 1000 } };
+  var SLAB = { n: { value: new THREE.Vector3(0, 0, 1) }, d: { value: 0 }, w: { value: 0 }, f: { value: 1000 }, far: { value: 1 } };
   function makeMat(P) {
     var sel = P.sel && P.sel.length === 64 ? P.sel : new Array(64).fill(1);
     return new THREE.ShaderMaterial({
@@ -145,7 +146,7 @@
         uLo: { value: new THREE.Vector3().fromArray(P.lo) }, uSpan: { value: new THREE.Vector3(P.hi[0] - P.lo[0], P.hi[1] - P.lo[1], P.hi[2] - P.lo[2]) },
         uSize: { value: P.L.size }, uK: { value: 0 }, uLum: { value: 0 }, uComp: { value: 0.6 }, uSharp: { value: 0.6 },
         uPx: { value: 1 }, uMinPx: { value: 1.5 }, uMaxPx: { value: 8 }, uCap: { value: HDR ? 2000 : 1 }, uColMode: { value: 0 }, uTint: { value: P.L.tint ? 1 : 0 },
-        uColor: { value: new THREE.Color(P.L.tint || P.L.sc) }, uRamp: { value: RAMP }, uSel: { value: sel }, uRmax: { value: P.rmax || 1 }, uSun: { value: SUN }, uSlabN: SLAB.n, uSlabD: SLAB.d, uSlabW: SLAB.w, uFocus: SLAB.f
+        uColor: { value: new THREE.Color(P.L.tint || P.L.sc) }, uRamp: { value: RAMP }, uSel: { value: sel }, uRmax: { value: P.rmax || 1 }, uSun: { value: SUN }, uSlabN: SLAB.n, uSlabD: SLAB.d, uSlabW: SLAB.w, uFocus: SLAB.f, uFar: SLAB.far
       }
     });
   }
@@ -237,9 +238,9 @@
     zoaMesh = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xff6a4a, transparent: true, opacity: 0, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending }));
     zoaMesh.renderOrder = -3; world.add(zoaMesh);
   }
-  // supercluster isosurfaces, filaments, BAO ruler, CMB sphere: built on demand
+  // supercluster isosurfaces, filaments, CMB sphere: built on demand
   var ISO_FADE = { value: 1 };
-  var isoGroup = null, filLines = null, baoGroup = null, cmbMesh = null, mwDisc = null;
+  var isoGroup = null, filLines = null, cmbMesh = null, mwDisc = null;
   function loadIso() {
     if (isoGroup || !MAN.iso) return; isoGroup = new THREE.Group(); world.add(isoGroup);
     var cols = ['#ffb35c', '#fff0c8'], ops = [0.09, 0.12];
@@ -275,20 +276,6 @@
       dirty();
     });
   }
-  var BAO_C = null;
-  function makeBao() {
-    if (baoGroup || !MAN.bao) return; baoGroup = new THREE.Group(); world.add(baoGroup);
-    var R = MAN.bao.peak, mat = new THREE.LineBasicMaterial({ color: 0x9fe8a8, transparent: true, opacity: 0.55, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending });
-    for (var la = -60; la <= 60; la += 30) {
-      var pts = []; for (var i = 0; i <= 128; i++) { var a = i / 128 * Math.PI * 2; pts.push(new THREE.Vector3(R * Math.cos(la * D2R) * Math.cos(a), R * Math.sin(la * D2R), R * Math.cos(la * D2R) * Math.sin(a))); }
-      baoGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat));
-    }
-    for (var lo = 0; lo < 180; lo += 30) {
-      var q = []; for (var k = 0; k <= 128; k++) { var b = k / 128 * Math.PI * 2; q.push(new THREE.Vector3(R * Math.cos(b) * Math.cos(lo * D2R), R * Math.sin(b), R * Math.cos(b) * Math.sin(lo * D2R))); }
-      baoGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(q), mat));
-    }
-    baoGroup.position.copy(BAO_C);
-  }
   function makeCmb() {
     if (cmbMesh || !MAN.cmb) return;
     var tex = new THREE.TextureLoader().load(DATA + MAN.cmb.file + '?v=' + VER, dirty);
@@ -323,30 +310,31 @@
   function labPos(name) { var l = (MAN.labels || []).filter(function (x) { return x[0] === name; })[0]; return l ? new THREE.Vector3(l[1], l[2], l[3]) : new THREE.Vector3(); }
   function defineViews() {
     var m31 = labPos('仙女座星系 M31'), virgo = labPos('室女座星系团'), ga = labPos('巨引源'), coma = labPos('后发座星系团'), sgw = labPos('斯隆长城');
-    BAO_C = eqVec(185, 32, dOfZ(0.62));
-    var v1 = eqVec(195, 32, dOfZ(0.09)), npole = eqVec(0, 90, 1).sub(SUN).normalize();
+    var npole = eqVec(0, 90, 1).sub(SUN).normalize();
     // t: target (Galactic frame), c: camera offset (view frame, before fitting to the window), fr: frame (gal / sg)
     V = {
-      lg: { name: '本星系群', t: m31.clone().multiplyScalar(0.42).toArray(), c: sph(1.5, 62, 215), fr: 'gal', ex: 0, comp: 0 },
-      lv: { name: '近邻星系', t: [0, 0, 0], c: sph(22, 70, 200), fr: 'sg', ex: 0, comp: 0 },
+      lg: { name: '本星系群', t: m31.clone().multiplyScalar(0.42).toArray(), c: sph(1.5, 62, 215), fr: 'gal', ex: 0, comp: 0.6 },
+      lv: { name: '近邻星系', t: [0, 0, 0], c: sph(22, 70, 200), fr: 'sg', ex: 0, comp: 0.6 },
       virgo: { name: '本超星系团', t: virgo.clone().multiplyScalar(0.55).toArray(), c: sph(95, 64, 240), fr: 'sg', ex: 0, comp: 0.2 },
       lan: { name: '拉尼亚凯亚', t: ga.clone().multiplyScalar(0.45).toArray(), c: sph(380, 55, 230), fr: 'sg', ex: 0, comp: 0.5 },
       zoa: { name: '银道遮挡带', t: [0, 0, 0], c: sph(420, 84, 200), fr: 'gal', ex: 0, comp: 0.5 },
       sc: { name: '近邻超星系团', t: [0, 0, 0], c: sph(900, 50, 235), fr: 'sg', ex: 0, comp: 0.6 },
-      web: { name: '宇宙网', t: eqVec(185, 2, 330).toArray(), c: npole.clone().multiplyScalar(1250).add(eqVec(185, 0, 1).sub(SUN).multiplyScalar(-250)).toArray(), fr: 'gal', ex: 0, comp: 0.6, slab: true },
-      fog: { name: '上帝之指', t: coma.toArray(), c: [0, 0, 0], side: coma, ex: 0, comp: 0.3, fr: 'gal', slab: true, slabW: 0.75 },
-      fil: { name: '宇宙纤维', t: v1.toArray(), c: sph(520, 20, 120), fr: 'gal', ex: 0, comp: 0.6, slab: true },
-      voids: { name: '宇宙空洞', t: eqVec(185, 30, dOfZ(0.13)).toArray(), c: sph(1100, 25, 140), fr: 'gal', ex: 0, comp: 0.7, slab: true },
-      bao: { name: '重子声学振荡', t: BAO_C.toArray(), c: BAO_C.clone().normalize().multiplyScalar(-1150).add(new THREE.Vector3(0, 160, 0)).toArray(), fr: 'gal', ex: 1.6, comp: 0.8, deep: true, slab: true, slabW: 0.85 },
+      web: { name: '宇宙网', t: eqVec(185, 2, 330).toArray(), c: npole.clone().multiplyScalar(1250).add(eqVec(185, 0, 1).sub(SUN).multiplyScalar(-250)).toArray(), fr: 'gal', ex: 0, comp: 0.6, slab: 'eq', thick: 40 },
+      fog: { name: '上帝之指', t: coma.toArray(), c: [0, 0, 0], side: coma, ex: 0, comp: 0.3, fr: 'gal', slab: 'view', thick: 20 },
+      voids: { name: '宇宙空洞', t: eqVec(185, 30, dOfZ(0.13)).toArray(), c: sph(1100, 25, 140), fr: 'gal', ex: 0, comp: 0.7, slab: 'view', thick: 46 },
       deep: { name: '深空与类星体', t: [0, 0, 0], c: sph(26000, 58, 150), fr: 'gal', ex: 0, comp: 0.8 },
       cmb: { name: '宇宙微波背景', t: [0, 0, 0], c: sph(52000, 62, 150), fr: 'gal', ex: 0, comp: 0.8 }
     };
     // the finger-of-God view looks at Coma from the side, perpendicular to our line of sight
     var los = coma.clone().normalize(), side = new THREE.Vector3().crossVectors(los, new THREE.Vector3(0, 1, 0)).normalize();
     V.fog.c = side.multiplyScalar(70).add(new THREE.Vector3(0, 22, 0)).toArray();
-    var BAO = MAN.bao, cmbGyr = MAN.ztab ? tOfD(MAN.cmb_r) : 13.8;
+    // the void view looks face-on at the slice that holds both the void field and the RA 12h20m meridian
+    var vT = new THREE.Vector3().fromArray(V.voids.t), vN = new THREE.Vector3().crossVectors(vT, eqVec(185, 0, 1).sub(SUN)).normalize();
+    if (vN.dot(vT.clone().cross(new THREE.Vector3(0, 1, 0))) < 0) vN.negate();
+    V.voids.c = vN.multiplyScalar(1150).addScaledVector(vT.clone().normalize(), -150).toArray();
+    var cmbGyr = MAN.ztab ? tOfD(MAN.cmb_r) : 13.8;
     var ALL = ['lg', 'lv', 'mpp', 'sdss', 'desi', 'boss', 'lrg', 'elg', 'qso'];
-    V.lan.on = ['iso']; V.zoa.on = ['zoa', 'iso']; V.sc.on = ['iso']; V.fil.on = ['fil']; V.voids.on = ['voidCb']; V.bao.on = ['baoCb']; V.cmb.on = ['cmbCb']; V.fog.raw = true; V.deep.off = ['cmbCb'];
+    V.lan.on = ['iso']; V.zoa.on = ['zoa', 'iso']; V.sc.on = ['iso']; V.web.on = ['fil']; V.voids.on = ['voidCb']; V.cmb.on = ['cmbCb']; V.fog.raw = true; V.deep.off = ['cmbCb'];
     TOUR = [
       { v: 'lg', t: '银河系与本星系群', L: ALL, o: { zoa: false },
         x: '出发点：我们的银河系（中央的示意盘面，直径约 10 万光年；它的真实恒星见本站的“三维银河”）。周围约 300 万光年内是本星系群：仙女座星系、三角座星系、大小麦哲伦云和几十个矮星系，每一个都按造父变星、红巨星支顶端等方法直接测得的距离摆放。银河系和仙女座星系是群里的两个主角，正以每秒约 110 公里相互靠近，约 45 亿年后相撞。' },
@@ -360,18 +348,14 @@
         x: '回到银道坐标，从侧面看。星系分布中间横着一道楔形缺口（红色）：银河系盘面的尘埃与密集恒星挡住了银纬 ±8° 内约十分之一的天空，光学与近红外巡天在那里几乎测不到河外星系。巨引源恰好藏在这道缺口后面，所以它的真面目要靠 X 射线、射电（中性氢 21 厘米谱线）巡天才能拼出来。' },
       { v: 'sc', t: '超星系团与长城', L: ALL, o: { iso: true },
         x: '约 3 亿光年外，后发座与狮子座星系团连成 “CfA2 长城”——1989 年第一张大规模红移图上发现的“人形”结构；英仙–双鱼超星系团链在银道遮挡带的另一侧；6.5 亿光年外的沙普利超星系团是近邻宇宙中质量最大的结构，它的引力可能也在拉动我们。注意每个巡天在近处密、远处稀：越远只剩越亮的星系，“远处补偿”滑块可以部分抵消这种选择效应。' },
-      { v: 'web', t: '宇宙网', L: ALL, o: {},
-        x: '拉远到数十亿光年，SDSS 与 DESI 的数百万个星系显露出宇宙网：星系沿纤维和墙排列，围出一个个巨大的空洞，像海绵或泡沫。约 10 亿光年外横跨视野的星系墙是斯隆长城（2003 年发现，长约 14 亿光年）。扇形与楔形的边界是巡天的天区边界：我们只能在测过的方向上看见宇宙网。' },
+      { v: 'web', t: '宇宙网与宇宙纤维', L: ALL, o: { fil: true },
+        x: '拉远到数十亿光年，并切出穿过银河系、沿天赤道的一层（经典的 SDSS “切片图”）。SDSS 与 DESI 的星系显露出宇宙网：星系沿纤维和墙排列，围出一个个巨大的空洞，像海绵或泡沫。约 10 亿光年外横贯画面的星系墙是斯隆长城（2003 年发现，长约 14 亿光年）。蓝色细线是 Tempel 等人 2014 年用统计模型在 SDSS 星系中找出的纤维“脊线”：星系、星系群像串珠一样挂在纤维上，纤维在交汇处汇成星系团；宇宙中约一半的物质在纤维里，而它们只占约 6% 的体积。两道扇形是 SDSS 与 DESI 的观测锥，顶点就是银河系：我们只能在测过的方向上看见宇宙网。' },
       { v: 'fog', t: '上帝之指', L: ALL, o: { sys: false }, fig: 'fog',
         x: '这是后发座星系团（3.2 亿光年外，上千个成员），现在显示的是原始的红移空间：团内星系以每秒上千公里的速度乱窜，红移混入了这部分速度，整个星系团被拉成一根指向银河系的长“手指”，几乎所有富星系团都是如此。点下面的按钮，用巡天团队的星系群表把成员星系收回团内。' },
-      { v: 'fil', t: '宇宙纤维', L: ['sdss', 'desi', 'mpp'], o: { fil: true },
-        x: '蓝色细线是 Tempel 等人 2014 年用统计模型在 SDSS 星系中找出的一万五千多条纤维的“脊线”。星系、星系群像串珠一样挂在纤维上，纤维在交汇处汇成星系团。宇宙中大约一半的物质在纤维里，而它们只占约 6% 的体积。' },
       { v: 'voids', t: '宇宙空洞', L: ['sdss', 'desi', 'mpp'], o: { void: true },
         x: '蓝色的雾标出 DESI 第一期数据中找到的三千多个空洞（DESIVAST 星表）：直径多在 4000 万到 2 亿光年之间，里面的星系密度不到平均值的十分之一。空洞占了宇宙体积的大半。著名的牧夫座空洞（7 亿光年外，直径约 3 亿光年）在 DESI 天区之外，只在 2M++ 与 SDSS 中能看到。' },
-      { v: 'bao', t: '重子声学振荡', L: ['lrg', 'boss', 'desi', 'sdss', 'mpp'], o: { bao: true }, fig: 'bao',
-        x: '早期宇宙的等离子体里传播着声波，在宇宙 38 万岁时被“冻结”下来，在物质分布中留下一个特征间距：从任一星系出发，在约 ' + (BAO ? (BAO.peak * MPC_LY / 1e8).toFixed(1) : '4.7') + ' 亿光年处找到另一个星系的概率略高一点。这个尺度单看星系是看不出来的，要统计上百万对星系。下图是本页用 DESI DR1 的 ' + (BAO ? Math.round(BAO.n_data / 1e4) + ' 万' : '') + '个亮红星系算出的两点相关函数，峰值在 ' + (BAO ? Math.round(BAO.peak) : '') + ' Mpc 附近；绿色球就是以它为半径的“标准尺”。DESI 正是用它测量宇宙膨胀的历史。' },
       { v: 'deep', t: '深空：越远，越早', L: ALL, o: {},
-        x: '拉到最远。红色、蓝色、紫色依次是亮红星系（光行 40–80 亿年）、发射线星系和类星体（最远约 120 亿年前，宇宙不到 20 亿岁）。光从那里走到我们需要上百亿年，所以越远的地方我们看到的越是它年轻时的样子；而宇宙在这期间膨胀，它们今天的距离（本页画的共动距离）比光行距离还远。类星体之外的大片空白，是星系巡天还够不到的地方。' },
+        x: '拉到最远。红色、蓝色、紫色依次是亮红星系（光行 40–80 亿年）、发射线星系和类星体（最远约 120 亿年前，宇宙不到 20 亿岁）。光从那里走到我们需要上百亿年，所以越远的地方我们看到的越是它年轻时的样子；而宇宙在这期间膨胀，它们今天的距离（本页画的共动距离）比光行距离还远。类星体之外的大片空白，是星系巡天还够不到的地方。这些亮红星系里还藏着一个肉眼看不见、只能靠统计上百万对星系才测得出来的尺度——重子声学振荡，见“数据与方法”。' },
       { v: 'cmb', t: '宇宙微波背景', L: ALL, o: { cmb: true },
         x: '最外层是 Planck 卫星测得的宇宙微波背景（红、蓝为 ±几百微开的温度起伏），画在约 ' + fmtLy(MAN.cmb_r * MPC_LY) + '（共动距离）的球面上：那是宇宙约 38 万岁时、光第一次能够自由传播的“最后散射面”，光行约 ' + fmtGyr(cmbGyr) + '。这些微小的起伏就是后来长成星系团、纤维与空洞的种子。拖动旋转，或缩放回到银河系。' },
       { v: 'lg', t: '回到银河系', L: ALL, o: { zoa: false }, link: true,
@@ -430,7 +414,6 @@
   function markView(k) { Array.prototype.forEach.call($('views').children, function (b) { b.classList.toggle('on', b.dataset.v === k); }); }
   function capFig(kind) {
     var el = $('capFig'); el.innerHTML = '';
-    if (kind === 'bao') el.innerHTML = baoSvg(400, 140);
     if (kind === 'fog') {
       el.innerHTML = '<button id="fogBtn" class="capbtn"></button>';
       var b = $('fogBtn'), lab = function () { b.textContent = st.sys ? '↺ 放开：看原始的红移空间' : '✓ 收回：按星系群消除上帝之指'; };
@@ -441,7 +424,7 @@
   var tourIdx = -1;
   function applyOverlays(o) {
     o = o || {};
-    $('fil').checked = !!o.fil; $('voidCb').checked = !!o.void; $('iso').checked = !!o.iso; $('baoCb').checked = !!o.bao;
+    $('fil').checked = !!o.fil; $('voidCb').checked = !!o.void; $('iso').checked = !!o.iso;
     $('zoa').checked = !!o.zoa; $('cmbCb').checked = o.cmb !== undefined ? o.cmb : true;
     st.sys = o.sys !== false; $('sys').checked = st.sys;
     overlays();
@@ -675,7 +658,12 @@
   function placeJoy() { joy.style.bottom = ($('caption').offsetHeight + 28) + 'px'; }
   if (window.ResizeObserver) new ResizeObserver(placeJoy).observe($('caption'));
   Array.prototype.forEach.call(document.querySelectorAll('#modeSeg button'), function (b) { b.onclick = function () { setMode(b.dataset.m); }; });
-  Array.prototype.forEach.call(document.querySelectorAll('#zoomRail button'), function (b) { b.onclick = function () { endTour(); goView(b.dataset.z); setCaptionForView(b.dataset.z); history.replaceState(null, '', '#' + b.dataset.z); }; });
+  $('homeBtn').onclick = function () {         // the Milky Way back to the centre of the view, same distance and direction
+    var off = camera.position.clone().sub(controls.target), t1 = new THREE.Vector3();
+    if (nav.mode === 'fly') setMode('orbit', true);
+    tween = { t0: controls.target.clone(), c0: camera.position.clone(), t1: t1, c1: t1.clone().add(off), s: performance.now(), d: 1400 }; dirty();
+  };
+  Array.prototype.forEach.call(document.querySelectorAll('#zoomRail button[data-z]'), function (b) { b.onclick = function () { endTour(); goView(b.dataset.z); setCaptionForView(b.dataset.z); history.replaceState(null, '', '#' + b.dataset.z); }; });
   $('spdUp').onclick = function () { speedStep(1); };
   $('spdDn').onclick = function () { speedStep(-1); };
   $('tourNext').onclick = function () { showTour(tourIdx + 1); };
@@ -703,16 +691,17 @@
   function overlays() {
     if ($('iso').checked) loadIso();
     if ($('fil').checked) loadFil();
-    if ($('baoCb').checked) makeBao();
     if ($('cmbCb').checked) makeCmb();
     byId['void'].on = $('voidCb').checked; if (byId['void'].on) byId['void'].awake = true;
     allocate(); dirty();
   }
-  ['iso', 'fil', 'baoCb', 'cmbCb', 'zoa', 'voidCb'].forEach(function (id) { $(id).onchange = overlays; });
+  ['iso', 'fil', 'cmbCb', 'zoa', 'voidCb'].forEach(function (id) { $(id).onchange = overlays; });
   $('rings').onchange = function () { dirty(); };
-  $('slab').onchange = function () { if (slabCb.checked) alignSlab(); slabUI(); dirty(); };
-  $('slabAlign').onclick = function () { alignSlab(); };
+  $('slab').onchange = function () { if (slabCb.checked && !sliceSet) setPlane('eq'); sliceSet = true; slabUI(); dirty(); };
+  $('slabPlane').onchange = function () { setPlane(this.value); slabUI(); };
+  $('slabTilt').oninput = function () { orientSlice(); slabUI(); };
   $('slabW').oninput = function () { slabUI(); dirty(); };
+  $('slabAlign').onclick = function () { setPlane('view'); slabUI(); };
   $('sys').onchange = function () { st.sys = this.checked; allocate(); capFig(tourIdx >= 0 ? TOUR[tourIdx].fig : null); };
   $('sgf').onchange = function () { setFrame(this.checked ? 'sg' : 'gal'); };
   $('lbls').onchange = function () { labelsEl.style.display = this.checked ? '' : 'none'; dirty(); };
@@ -852,14 +841,16 @@
   }
   function goView(k, instant) {
     var v = V[k]; if (!v) return;
-    look(v); deepForce = !!v.deep; slabCb.checked = !!v.slab; $('slabW').value = v.slabW || 0.4; slabUI();
-    var on = v.on || []; ['iso', 'fil', 'voidCb', 'baoCb', 'zoa'].forEach(function (id) { $(id).checked = on.indexOf(id) >= 0; }); if (on.indexOf('cmbCb') >= 0) $('cmbCb').checked = true; if ((v.off || []).indexOf('cmbCb') >= 0) $('cmbCb').checked = false; overlays();
+    look(v); deepForce = !!v.deep; slabCb.checked = !!v.slab; if (v.thick) setThick(v.thick);
+    var on = v.on || []; ['iso', 'fil', 'voidCb', 'zoa'].forEach(function (id) { $(id).checked = on.indexOf(id) >= 0; }); if (on.indexOf('cmbCb') >= 0) $('cmbCb').checked = true; if ((v.off || []).indexOf('cmbCb') >= 0) $('cmbCb').checked = false; overlays();
     if (v.raw && st.sys) { st.sys = false; rawByView = true; $('sys').checked = false; allocate(); }
     else if (!v.raw && rawByView && !st.sys) { st.sys = true; $('sys').checked = true; allocate(); }
     if (!v.raw) rawByView = false; setMode('orbit', true); lookTween = null; nav.vel.set(0, 0, 0);
     setFrame(v.fr || 'gal');
     var tc = viewCam(v);
-    if (v.slab) slabN.copy(tc.t).sub(tc.c).normalize().applyQuaternion((v.fr === 'sg' ? Q_SG : Q_GAL).clone().invert());
+    if (v.slab) sliceSet = true;
+    if (v.slab) setPlane(v.slab, new THREE.Vector3().fromArray(v.t), tc.t.clone().sub(tc.c).applyQuaternion((v.fr === 'sg' ? Q_SG : Q_GAL).clone().invert()));
+    slabUI();
     if (instant) { setFrame(v.fr || 'gal', true); tc = viewCam(v); controls.target.copy(tc.t); camera.position.copy(tc.c); camera.lookAt(controls.target); tween = null; }
     else tween = { t0: controls.target.clone(), c0: camera.position.clone(), t1: tc.t, c1: tc.c, s: performance.now(), d: 2600 };
     dirty();
@@ -899,7 +890,7 @@
   addEventListener('resize', resize);
   // scale-dependent visibility: s = how far we look (orbit: distance to the target; fly: distance from the Milky Way)
   function sstep(a, b, x) { var t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
-  var deepForce = false, rawByView = false;
+  var deepForce = false, rawByView = false, sliceSet = false;
   function scaleFades(s) {
     var changed = false;
     if (deepForce && s < 800 && !tween) deepForce = false;
@@ -914,7 +905,6 @@
     if (zoaMesh) { zoaMesh.material.opacity = $('zoa').checked ? 0.22 * sstep(40, 150, s) * (1 - sstep(2500, 6000, s)) : 0; zoaMesh.visible = zoaMesh.material.opacity > 0.003; }
     if (isoGroup) { ISO_FADE.value = sstep(60, 250, s) * (1 - sstep(3000, 8000, s)); isoGroup.visible = $('iso').checked && ISO_FADE.value > 0.01; }
     if (filLines) filLines.visible = $('fil').checked;
-    if (baoGroup) baoGroup.visible = $('baoCb').checked;
     if (cmbMesh) { var o = $('cmbCb').checked ? 0.9 * sstep(2500, 12000, s) : 0; cmbMesh.material.opacity = o; cmbMesh.visible = o > 0.003; }
     discs.forEach(function (d) { var o = d.o * (1 - sstep(4, 30, s)); d.m.material.opacity = o; d.m.visible = o > 0.003; });
     ringGroup.visible = $('rings').checked;
@@ -940,7 +930,7 @@
     var w = innerWidth, h = innerHeight, fly = nav.mode === 'fly', cp = camera.position, cand = [];
     for (var i = 0; i < labels.length; i++) {
       var l = labels[i];
-      if (l.frame === 'view') l.wp.copy(l.p); else l.wp.copy(l.p).applyQuaternion(world.quaternion);
+      if (l.frame === 'view') l.wp.copy(l.p).applyQuaternion(ringGroup.quaternion); else l.wp.copy(l.p).applyQuaternion(world.quaternion);
       var ok;
       if (l.ring) ok = l.ring.op > 0.3 && ringGroup.visible;
       else if (l.test) ok = l.test(s);
@@ -964,13 +954,33 @@
       if (!c.vis) { c.el.style.opacity = 1; c.el.style.pointerEvents = c.go ? 'auto' : 'none'; c.vis = true; }
     }
   }
-  var lastT = 0, hudT = 0, slabCb = $('slab'), slabN = new THREE.Vector3(0, 0, 1);
-  function alignSlab() { camera.getWorldDirection(slabN).applyQuaternion(world.quaternion.clone().invert()).normalize(); dirty(); }
-  function slabK() { return 0.004 * Math.pow(62.5, +$('slabW').value); }
+  // ---- slice: a plane through the Milky Way (the apex of every survey cone), of fixed thickness, fixed in space.
+  // Its orientation is one of a few reference planes (or the plane through the Milky Way and the centre of the view),
+  // turned by a chosen angle about an axis that lies in the plane and passes through the Milky Way.
+  var lastT = 0, hudT = 0, slabCb = $('slab');
+  var slice = { n0: new THREE.Vector3(0, 1, 0), ax: new THREE.Vector3(1, 0, 0), n: new THREE.Vector3(0, 1, 0) };
+  function thick() { return 3 * Math.pow(100, +$('slabW').value); }                       // full thickness, Mpc: 3 .. 300
+  function setThick(T) { $('slabW').value = Math.log(T / 3) / Math.log(100); }
+  function setPlane(kind, T, D) {
+    // T: a point the plane should contain (centre of the view), D: line of sight, both in the Galactic frame
+    var n0 = new THREE.Vector3(), ax = new THREE.Vector3(), sg = MAN.sg;
+    if (kind === 'eq') { n0.copy(eqVec(0, 90, 1)).sub(SUN); ax.copy(eqVec(185, 0, 1)).sub(SUN); }      // SDSS / DESI north cap centre line
+    else if (kind === 'sg') { n0.fromArray(sg.z); ax.fromArray(sg.x); }
+    else if (kind === 'gal') { n0.set(0, 1, 0); ax.set(1, 0, 0); }
+    else {
+      kind = 'view'; D = (D || camera.getWorldDirection(new THREE.Vector3()).applyQuaternion(world.quaternion.clone().invert())).clone().normalize();
+      T = T || controls.target.clone().applyQuaternion(world.quaternion.clone().invert());
+      if (T.length() > 0.5) { ax.copy(T).normalize(); n0.copy(D).addScaledVector(ax, -D.dot(ax)); }
+      if (n0.lengthSq() < 1e-6) { n0.copy(D); ax.crossVectors(n0, Math.abs(n0.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0)); }
+    }
+    n0.normalize(); ax.addScaledVector(n0, -ax.dot(n0)).normalize();
+    slice.n0.copy(n0); slice.ax.copy(ax); $('slabPlane').value = kind; $('slabTilt').value = 0; orientSlice();
+  }
+  function orientSlice() { slice.n.copy(slice.n0).applyAxisAngle(slice.ax, +$('slabTilt').value * D2R); dirty(); }
   function slabUI() {
     document.body.classList.toggle('slab', slabCb.checked);
-    var s = nav.mode === 'fly' ? camera.position.distanceTo(controls.target) : camera.position.distanceTo(controls.target);
-    $('slabVal').textContent = fmtLy(2 * slabK() * s * MPC_LY);
+    $('slabVal').textContent = fmtLy(thick() * MPC_LY);
+    var t = +$('slabTilt').value; $('tiltVal').textContent = (t > 0 ? '+' : '') + t + '°';
   }
   function frame(now) {
     requestAnimationFrame(frame);
@@ -989,21 +999,18 @@
     if (Math.abs(camera.near / nr - 1) > 0.5 || camera.far < fr * 0.5) { camera.near = nr; camera.far = fr; camera.updateProjectionMatrix(); }
     scaleFades(s);
     if (slabCb.checked) {
-      // the slice is fixed in space (its orientation is set when a view or the slice is switched on, or with 对准视线),
-      // so rotating the view shows it from the side instead of sweeping it through the data like a searchlight;
-      // during a camera flight its thickness is already the one of the destination
-      qInv.copy(world.quaternion).invert();
-      SLAB.n.value.copy(slabN); SLAB.d.value = controls.target.clone().applyQuaternion(qInv).dot(slabN);
-      var ss = tween ? tween.c1.distanceTo(tween.t1) : nav.mode === 'fly' ? camera.position.distanceTo(controls.target) : s;
-      SLAB.w.value = slabK() * ss;
-    } else SLAB.w.value = 0;
-    SLAB.f.value = nav.mode === 'fly' ? Math.max(focusR(), 0.01) : s;
+      SLAB.n.value.copy(slice.n); SLAB.d.value = SUN.dot(slice.n); SLAB.w.value = thick() / 2;
+      // distance rings lie in the slice, around the Milky Way: the classic wedge diagram
+      ringGroup.quaternion.setFromUnitVectors(UP, tmp.copy(slice.n).applyQuaternion(world.quaternion));
+    } else { SLAB.w.value = 0; ringGroup.quaternion.identity(); }
+    SLAB.f.value = slabCb.checked ? 1e9 : nav.mode === 'fly' ? Math.max(focusR(), 0.01) : s;
     var ak = autoExposure(s); if (Math.abs(ak / autoK - 1) > 0.02) { autoK = ak; applyGains(); }
+    SLAB.far.value = Math.min(1, (0.25 + 2.5 * st.comp) / autoK);
     var mk = 1 + 0.7 * (1 - sstep(30, 400, s)); if (Math.abs(mk - minK) > 0.02) { minK = mk; setPx(); }
     if (rt) { renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 1); renderer.clear(); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(post, postCam); }
     else renderer.render(scene, camera);
     placeLabels(s);
-    if (now - hudT > 120) { hudT = now; scaleHud(s); slabUI(); if (nav.mode === 'fly') hud(); }
+    if (now - hudT > 120) { hudT = now; scaleHud(s); if (nav.mode === 'fly') hud(); }
   }
 
   // ---------------- boot ----------------
@@ -1026,7 +1033,7 @@
     makeMilkyWay(); makeZoA();
     (M.galaxies || []).forEach(function (g) { addDisc(g[0], new THREE.Vector3(g[1], g[2], g[3]), g[4], g[5], [g[6], g[7], g[8]], [g[9], g[10], g[11]], 0.7); });
     // labels
-    addLabel('银河系', [0, 0, 0], 'mw', 0, 60, 0.12);
+    addLabel('银河系', [0, 0, 0], 'mw', 0, 1e9, 0.12);
     (M.labels || []).forEach(function (l) { addLabel(l[0], [l[1], l[2], l[3]], l[7], l[5], l[6], l[4]); });
     addLabel('宇宙微波背景（最后散射面）', galVec(300, 35, M.cmb_r * 0.999), 'cmb', 0, 0, 0, { test: function (s) { return $('cmbCb').checked && s > 9000; } });
     addLabel('银道遮挡带', galVec(250, 0, 160), 'zoa', 0, 0, 0, { test: function (s) { return $('zoa').checked && s > 60 && s < 1200; } });
@@ -1043,7 +1050,7 @@
       controls.target.copy(t0.t); camera.position.copy(t0.t).add(new THREE.Vector3().fromArray(sph(9000, 40, 200)));
       goView('web'); markView('web');
       $('capKicker').textContent = '三维宇宙地图'; $('capTitle').textContent = '银河系周围的宇宙';
-      $('capText').textContent = '每个光点都是人类巡天测到红移的一个真实星系：2M++ 覆盖全天的近邻宇宙，SDSS 与 DESI 的数百万个星系勾出更远处的宇宙网，再远是亮红星系、发射线星系与类星体。银河系在画面中央。拖动旋转、滚轮或双指缩放，右侧尺度栏一键跳到 10⁶–10¹⁰ 光年；点“开始导览”从银河系出发，走一遍十四站。';
+      $('capText').textContent = '每个光点都是人类巡天测到红移的一个真实星系：2M++ 覆盖全天的近邻宇宙，SDSS 与 DESI 的数百万个星系勾出更远处的宇宙网，再远是亮红星系、发射线星系与类星体。银河系在画面中央。拖动旋转、滚轮或双指缩放，右侧尺度栏一键跳到 10⁶–10¹⁰ 光年；点“开始导览”从银河系出发，走一遍十二站。';
     }
     allocate();
     requestAnimationFrame(frame);

@@ -156,6 +156,12 @@ def analyse(filt):
     info = filter_info(filt)
     final = ana.reduce(cube, meta, 'ADIRDI', K_FIT)
     sep0, pa0 = ana.peak_guess(final, scale, rmin=4, rmax=12)
+    prev = SUB / 'F1140C_analysis.json'
+    if filt != 'F1140C' and prev.exists():
+        # the brightest residual at 15.5 um is not always the planet: start from the
+        # F1140C position (observed hours earlier; the planet moves far less than 1 mas)
+        r0 = json.loads(prev.read_text())
+        sep0, pa0 = r0['sep_mas'] / 1e3, r0['pa']
     model = MiriPlanetModel(filt, meta, z['star0'], sep0, pa0)
     unit = ana.reduce(ana.inject(np.zeros_like(cube), meta, model, sep0, pa0, 1.0), meta, 'ADIRDI', K_FIT)
     n = final.shape[-1]
@@ -164,6 +170,7 @@ def analyse(filt):
     f0 = np.nansum(final[ap0]) / np.nansum(unit[ap0])
     print(f'  first guess: sep {sep0 * 1e3:.0f} mas, PA {pa0:.1f}, flux {f0 * 1e6:.0f} uJy')
     sep, pa, flux, opt = ana.fit_planet(cube, meta, model, scale, (sep0, pa0, f0), rfit=3.0)
+    print(f'  fit: sep {sep * 1e3:.0f} mas  PA {pa:.1f}  flux {flux * 1e6:.1f} uJy  ({opt.nit} it)')
     empty = ana.inject(cube, meta, model, sep, pa, flux, -1)
     pas = [p for p in np.linspace(0, 360, 12, endpoint=False) + pa if abs(((p - pa + 180) % 360) - 180) > 50]
     # avoid the four FQPM quadrant edges (planet throughput collapses there): keep only PAs

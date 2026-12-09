@@ -12,6 +12,10 @@ errors         inject the best-fit planet at 12 other position angles of the emp
                systematic 0.1 px for the absolute star position (as in the paper).
 SNR            aperture photometry vs. a ring of independent apertures at the same
                separation, with the small-sample t-statistic correction (Mawet+ 2014).
+calibration    the planet model is normalised to the stpsf Lyot-stop throughput; the data
+               are in the pipeline's coronagraphic (MASKRND) calibration, which assumes a
+               different Lyot throughput.  photcal() puts both on the CLEAR (unocculted)
+               absolute calibration: flux *= ratio(photom file) / t_lyot(stpsf).
 contrast       5-sigma-equivalent (false-alarm probability 2.9e-7) detection limit per
                separation, corrected for KLIP + coronagraph throughput from injections,
                divided by the stellar flux.
@@ -23,8 +27,8 @@ import numpy as np
 from scipy.optimize import minimize
 from scipy import stats
 from scipy.ndimage import fourier_shift
-from common import ALIGN, SUB, WORK, PAPER, NIRCAM_FILTERS, quiet
-from photometry import filter_info
+from common import ALIGN, SUB, S2, WORK, PAPER, NIRCAM_FILTERS, quiet
+from photometry import filter_info, coron_photom_ratio
 import importlib
 
 psfsub = importlib.import_module('04_psfsub')
@@ -324,12 +328,44 @@ def run(filt):
     res.update(cc_sep=list(seps_px * scale), cc_contrast=list(lim_jy / fstar),
                mask_radii=th['radii'], mask_trans=th['t_mask'], t_lyot=th['t_lyot'])
     np.savez_compressed(SUB / f'{filt}_analysis.npz', clean=clean, final=final, unit=unit)
+    res = photcal(res, meta)
     (SUB / f'{filt}_analysis.json').write_text(json.dumps(res, indent=1, default=float))
+    return res
+
+
+def photcal(res, meta):
+    """Put the fitted flux on the CLEAR (unocculted-star) absolute calibration.
+
+    data [MJy/sr] = DN/s * PHOTMJSR(CLEAR) / ratio  ->  a source of true flux F appears as
+    F * t_lyot_true / ratio.  The model assumes t_lyot_true / ratio = 1; taking the optical
+    model's Lyot throughput as the truth, F_true = F_fit * ratio / t_lyot."""
+    if 'photcal' in res:
+        return res
+    filt = res['filter']
+    ratio, ref = coron_photom_ratio(filt, S2 / f"{meta[0]['root']}_calints.fits")
+    corr = ratio / res['t_lyot']
+    info = filter_info(filt)
+    flux = res['flux_jy'] * corr
+    mb = -2.5 * np.log10(flux / info['zp_jy'])
+    res.update(flux_fit_jy=res['flux_jy'], flux_jy=flux, mb=mb, dmag=mb - PAPER[filt]['mstar'],
+               contrast=flux / res['fstar_jy'], cc_contrast=[c * corr for c in res['cc_contrast']],
+               photcal=dict(ratio=ratio, t_lyot=res['t_lyot'], corr=corr, ref=ref))
+    print(f"  photcal: {ref} ratio {ratio:.4f} / stpsf Lyot {res['t_lyot']:.4f} = {corr:.3f}"
+          f"  ->  m_b {mb:.3f}  dmag {mb - PAPER[filt]['mstar']:.3f}  (paper {PAPER[filt]['dmag']})")
     return res
 
 
 if __name__ == '__main__':
     quiet()
-    for f in (sys.argv[1:] or NIRCAM_FILTERS):
+    args = sys.argv[1:]
+    if args and args[0] == '--recal':      # apply photcal() to finished analyses only
+        for f in (args[1:] or NIRCAM_FILTERS):
+            p = SUB / f'{f}_analysis.json'
+            if p.exists():
+                print(f)
+                res = photcal(json.loads(p.read_text()), json.loads((ALIGN / f'{f}.json').read_text()))
+                p.write_text(json.dumps(res, indent=1, default=float))
+        sys.exit()
+    for f in (args or NIRCAM_FILTERS):
         print(f)
         run(f)

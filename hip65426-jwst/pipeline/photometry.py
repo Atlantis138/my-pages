@@ -49,3 +49,19 @@ if __name__ == '__main__':
     for f in ['F250M', 'F300M', 'F356W', 'F410M', 'F444W', 'F1140C', 'F1550C']:
         i = filter_info(f)
         print(f, {k: round(v, 4) if v > 1e-3 else v for k, v in i.items()})
+
+
+def coron_photom_ratio(filt, calfile):
+    """PHOTMJSR(CLEAR) / PHOTMJSR(MASKRND) from the photom reference file the pipeline used.
+
+    The pipeline converts coronagraphic DN/s to MJy/sr with the MASKRND coefficient, i.e. the
+    CLEAR (unocculted, no Lyot stop) calibration divided by this ratio.  The ratio is meant to
+    be the Lyot-stop throughput, but it differs from the optical model (stpsf) by 10-30 %
+    depending on the filter, so the choice of normalisation matters at the 0.1 mag level."""
+    import os
+    from astropy.io import fits
+    ref = fits.getheader(calfile)['R_PHOTOM'].replace('crds://', '')
+    path = Path(os.environ['CRDS_PATH']) / 'references' / 'jwst' / 'nircam' / ref
+    d = fits.getdata(path, 1)
+    v = {r['pupil']: float(r['photmjsr']) for r in d if r['filter'] == filt}
+    return v['CLEAR'] / v['MASKRND'], ref

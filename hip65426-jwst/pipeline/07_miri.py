@@ -173,14 +173,14 @@ def analyse(filt):
                       (n - 1) / 2 + sep0 / scale * np.cos(np.deg2rad(pa0)), 2.5)
     f0 = np.nansum(final[ap0]) / np.nansum(unit[ap0])
     print(f'  first guess: sep {sep0 * 1e3:.0f} mas, PA {pa0:.1f}, flux {f0 * 1e6:.0f} uJy')
-    sep, pa, flux, opt = ana.fit_planet(cube, meta, model, scale, (sep0, pa0, f0), rfit=3.0)
+    sep, pa, flux, opt = ana.fit_planet(cube, meta, model, scale, (sep0, pa0, f0), rfit=3.0, bound_px=2.0)
     print(f'  fit: sep {sep * 1e3:.0f} mas  PA {pa:.1f}  flux {flux * 1e6:.1f} uJy  ({opt.nit} it)')
     for it in range(2):        # rebuild the model at the fitted position, refit
         if abs(sep - model_pos[0]) < 0.03 and abs(((pa - model_pos[1] + 180) % 360) - 180) < 2:
             break
         model_pos = (sep, pa)
         model = MiriPlanetModel(filt, meta, z['star0'], sep, pa)
-        sep, pa, flux, opt = ana.fit_planet(cube, meta, model, scale, (sep, pa, flux), rfit=3.0)
+        sep, pa, flux, opt = ana.fit_planet(cube, meta, model, scale, (sep, pa, flux), rfit=3.0, bound_px=2.0)
         print(f'  refit with model at the fitted position: sep {sep * 1e3:.0f} mas  PA {pa:.1f}  flux {flux * 1e6:.1f} uJy')
     empty = ana.inject(cube, meta, model, sep, pa, flux, -1)
     pas = [p for p in np.linspace(0, 360, 12, endpoint=False) + pa if abs(((p - pa + 180) % 360) - 180) > 50]
@@ -189,7 +189,7 @@ def analyse(filt):
     rec = []
     for p in pas[:8]:
         trial = ana.inject(empty, meta, model, sep, p % 360, flux, +1)
-        s2, p2, f2, _ = ana.fit_planet(trial, meta, model, scale, (sep, p % 360, flux), rfit=3.0)
+        s2, p2, f2, _ = ana.fit_planet(trial, meta, model, scale, (sep, p % 360, flux), rfit=3.0, bound_px=2.0)
         rec.append((s2 - sep, ((p2 - p + 180) % 360) - 180, f2 / flux - 1))
     rec = np.array(rec)
     sys_px = 0.1 * scale

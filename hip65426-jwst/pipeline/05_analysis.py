@@ -169,8 +169,13 @@ def ap_mask(n, x, y, r):
     return np.hypot(xx - x, yy - y) <= r
 
 
-def fit_planet(cube, meta, model, scale, guess, method='ADIRDI', k=K_FIT, rfit=None):
-    """Negative-planet fit. guess = (sep_arcsec, pa_deg, flux_jy)."""
+def fit_planet(cube, meta, model, scale, guess, method='ADIRDI', k=K_FIT, rfit=None, bound_px=None):
+    """Negative-planet fit. guess = (sep_arcsec, pa_deg, flux_jy).
+
+    bound_px (MIRI): first fit the flux alone at the guessed position, then keep the
+    position within bound_px of the guess.  With a broad PSF and strong self-subtraction
+    the unconstrained fit can lower the residual by putting a bright negative source on
+    the stellar residual instead of on the planet."""
     n = cube.shape[-1]
     c = (n - 1) / 2
     rfit = rfit or 5.0
@@ -188,6 +193,16 @@ def fit_planet(cube, meta, model, scale, guess, method='ADIRDI', k=K_FIT, rfit=N
         return np.nansum(img[reg] ** 2)
 
     x0 = [guess[0], guess[1], np.log10(guess[2])]
+    if bound_px:
+        from scipy.optimize import minimize_scalar
+        f1 = minimize_scalar(lambda lf: cost([guess[0], guess[1], lf]),
+                             bounds=(x0[2] - 1.5, x0[2] + 0.5), method="bounded", options=dict(xatol=0.003))
+        x0[2] = f1.x
+        unbounded = cost
+
+        def cost(p):
+            d = np.hypot(p[0] - guess[0], guess[0] * np.deg2rad(p[1] - guess[1])) / scale
+            return unbounded(p) if d <= bound_px else 1e30
     r = minimize(cost, x0, method='Nelder-Mead',
                  options=dict(xatol=1e-4, fatol=1e-12, initial_simplex=[x0, [x0[0] + 0.01, x0[1], x0[2]],
                                                                         [x0[0], x0[1] + 0.7, x0[2]],

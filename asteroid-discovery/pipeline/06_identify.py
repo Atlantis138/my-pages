@@ -71,6 +71,16 @@ def sbdb(designation):
 
 
 def horizons_radec(cmd, jds_utc):
+    """Ephemeris at each time in jds_utc (returned in the same order; Horizons sorts its TLIST)."""
+    order = np.argsort(jds_utc)
+    srt = _horizons_radec_sorted(cmd, [jds_utc[i] for i in order])
+    out = [None] * len(jds_utc)
+    for k, i in enumerate(order):
+        out[i] = srt[k]
+    return out
+
+
+def _horizons_radec_sorted(cmd, jds_utc):
     out = []
     for k in range(0, len(jds_utc), 40):
         chunk = jds_utc[k:k + 40]

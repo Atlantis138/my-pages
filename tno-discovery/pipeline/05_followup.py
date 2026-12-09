@@ -4,6 +4,8 @@ uncertainty for the next jump.
 
 Detections come from ZTF's PSF catalogs of the quadrants that cover the
 predicted position.  A night is accepted only if
+  * the image passes the same quality test as in the survey (<= 15% of its
+    sources without a reference counterpart),
   * two exposures that night both show a source that is not in the deep
     reference catalog, at positions consistent with each other and with the
     predicted motion between the two exposures (1.5"),
@@ -40,6 +42,7 @@ SIG_FLOOR = 0.08
 SIG_VR = 1.5 / 1731.456836
 JD_MIN, JD_MAX = 2458194.5, 2461040.5        # ZTF public data: 2018-03 .. 2025-12
 ELONG_MIN = 75.0
+MAX_FRAC = 0.15
 
 
 # ------------------------------------------------------------------ data access
@@ -99,6 +102,27 @@ def refcat(field, rcid, filt):
                 np.savez(dst, ra=h[1].data["ra"].astype(float), dec=h[1].data["dec"].astype(float))
             os.remove(tmp)
     return np.load(dst)
+
+
+_QUAL = {}
+
+
+def image_quality(c, ref):
+    """Fraction of catalog sources (inside the reference footprint) with no reference
+    counterpart within 2": the same per-image test as in 02a_quality.py."""
+    key = (len(c["ra"]), float(c["ra"][0]) if len(c["ra"]) else 0.0)
+    if key in _QUAL:
+        return _QUAL[key]
+    xyz = unit(c["ra"], c["dec"])
+    dmin = np.full(len(xyz), np.inf)
+    for rc in ref:
+        if len(rc["ra"]):
+            d, _ = cKDTree(unit(rc["ra"], rc["dec"])).query(xyz, distance_upper_bound=30 * ARC)
+            dmin = np.minimum(dmin, d)
+    inside = np.isfinite(dmin)
+    q = float(np.mean(dmin[inside] > 2 * ARC)) if inside.sum() > 50 else 1.0
+    _QUAL[key] = q
+    return q
 
 
 def unit(ra, dec):
@@ -190,8 +214,8 @@ def search_window(state, cov, epoch, jd1, jd2, have_nights, max_nights=10):
             dec = dec0[k] + dy / 3600
             ra = ra0[k] + dx / 3600 / np.cos(np.radians(dec))
             for r in ibe_query(ra % 360, dec, c0, c1):
-                if int(r["infobits"]) & (2 ** 25 - 1):
-                    continue
+                # image status bits are not used: from 2023 most images carry a flag
+                # (bit 22) although their catalogs are fine; quality is tested below
                 rows[(r["filefracday"], r["field"], r["rcid"])] = r
     by_night = defaultdict(list)
     for r in rows.values():
@@ -223,6 +247,8 @@ def search_window(state, cov, epoch, jd1, jd2, have_nights, max_nights=10):
             if not len(near):
                 continue
             ref = [refcat(int(r["field"]), int(r["rcid"]), f) for f in ("zg", "zr")]
+            if image_quality(c, ref) > MAX_FRAC:
+                continue
             xyz = unit(c["ra"][near], c["dec"][near])
             static = np.zeros(len(near), bool)
             covered = np.zeros(len(near), bool)

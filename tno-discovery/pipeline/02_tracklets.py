@@ -184,14 +184,22 @@ def footprint(args):
                 expid=[exps[a["exp"][m]]["expid"] for m in mem]))
     # drop tracklets that are strict subsets of a longer one
     sets = [frozenset(zip(tr["expid"], np.round(tr["ra"], 7))) for tr in tracklets]
-    keep = [k for k, s in enumerate(sets) if not any(s < o for o in sets)]
+    holders = defaultdict(set)
+    for k, s_ in enumerate(sets):
+        for m in s_:
+            holders[m].add(k)
+    keep = []
+    for k, s_ in enumerate(sets):
+        common = set.intersection(*(holders[m] for m in s_)) - {k}
+        if not any(len(sets[o]) > len(s_) for o in common):
+            keep.append(k)
     tracklets = [tracklets[k] for k in keep]
     stats["n_trk"] = len(tracklets)
     return key, tracklets, stats
 
 
 def main():
-    exps = json.load(open(os.path.join(WORK, "exposures_ok.json")))
+    exps = json.load(open(os.path.join(WORK, "exposures_good.json")))
     groups = defaultdict(list)
     for r in exps:
         groups[f"{r['field']}_{r['rcid']:02d}"].append(r)

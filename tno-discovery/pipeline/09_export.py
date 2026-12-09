@@ -52,6 +52,12 @@ def selection():
     lon, lat = ecl([f["ra"] for f in fields], [f["dec"] for f in fields])
     for f, a, b in zip(fields, lon, lat):
         f["lon"], f["lat"] = r3(a, 2), r3(b, 2)
+        # field outline (about 7 x 7 deg, aligned with RA/Dec) in ecliptic coordinates
+        t = np.linspace(-1, 1, 7)
+        dd = np.concatenate([np.full(7, -1), t, np.full(7, 1), t[::-1]]) * 3.5
+        rr = np.concatenate([t, np.full(7, 1), t[::-1], np.full(7, -1)]) * 3.5
+        pl, pb = ecl(f["ra"] + rr / np.cos(np.radians(f["dec"] + dd)), f["dec"] + dd)
+        f["poly"] = [[r3(x, 2), r3(y, 2)] for x, y in zip(pl, pb)]
     rank = [dict(new_moon=w["new_moon"], lam0=r3(w["lam0"], 1), n_cand=w["n_cand"], n_qual=w["n_qual"])
             for w in S["ranking"][:12]]
     wins = [dict(new_moon=w["new_moon"], n_qual=w["n_qual"]) for w in S["windows"]]

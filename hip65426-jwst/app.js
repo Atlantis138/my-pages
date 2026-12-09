@@ -744,16 +744,17 @@ function measure() {
   // table
   const tb = $("#restable"); tb.replaceChildren();
   const hr = h("tr", {}, tb);
-  for (const t of ["滤光片", "λ (μm)", "ρ 本页 (mas)", "ρ 论文", "θ 本页 (°)", "θ 论文", "Δ 本页 (mag)", "Δ 论文", "m_b 本页", "m_b 论文", "SNR"]) h("th", {}, hr, t);
+  for (const t of ["滤光片", "λ (μm)", "ρ 本页 (mas)", "ρ 论文", "θ 本页 (°)", "θ 论文", "Δ 本页·当前定标", "Δ 本页·按 2022 定标", "Δ 论文", "SNR"]) h("th", {}, hr, t);
   for (const [name, r] of Object.entries(S.filters)) {
     const P = S.paper[name], tr = h("tr", {}, tb);
     const ok = (a, ea, b, eb) => Math.abs(a - b) <= Math.hypot(ea, eb);
+    const d22 = r.cal2022 ? r.cal2022.dmag : NaN;
     const cells = [
       [name], [fmt(r.pivot, 2)],
       [`${fmt(r.sep_mas, 0)} ± ${fmt(r.esep_mas, 0)}`, ok(r.sep_mas, r.esep_mas, P.sep, P.esep)], [`${P.sep} ± ${P.esep}`],
       [`${fmt(r.pa, 1)} ± ${fmt(r.epa, 1)}`, ok(r.pa, r.epa, P.pa, P.epa)], [`${fmt(P.pa, 1)} ± ${fmt(P.epa, 1)}`],
-      [`${fmt(r.dmag, 2)} ± ${fmt(r.emb, 2)}`, ok(r.dmag, r.emb, P.dmag, P.edmag)], [`${fmt(P.dmag, 2)} ± ${fmt(P.edmag, 2)}`],
-      [fmt(r.mb, 2)], [fmt(P.mb, 2)], [fmt(r.snr.ADIRDI[5], 0)],
+      [`${fmt(r.dmag, 2)} ± ${fmt(r.emb, 2)}`], [`${fmt(d22, 2)}`, ok(d22, r.emb, P.dmag, P.edmag)], [`${fmt(P.dmag, 2)} ± ${fmt(P.edmag, 2)}`],
+      [fmt(r.snr.ADIRDI[5], 0)],
     ];
     for (const [v, good] of cells) h("td", good ? { class: "ok" } : {}, tr, v);
   }
@@ -835,10 +836,11 @@ function drawWaves() {
 const PIVOT = { F250M: 2.503, F300M: 2.996, F356W: 3.563, F410M: 4.092, F444W: 4.401, F1140C: 11.31, F1550C: 15.52 };
 function sed() {
   const svg = $("#sed"), c = 2.99792458e14;
-  const ours = [], paper = [];
+  const ours = [], ours22 = [], paper = [];
   for (const [n, r] of Object.entries(S.filters)) {
     const fl = r.flux_jy * 1e-26 * c / r.pivot ** 2, rel = r.emb * Math.log(10) / 2.5;
-    ours.push({ n, x: r.pivot, y: fl, lo: fl * (1 - rel), hi: fl * (1 + rel) });
+    ours.push({ n, x: r.pivot / 1.02, y: fl, lo: fl * (1 - rel), hi: fl * (1 + rel) });
+    if (r.cal2022) { const f2 = fl * r.cal2022.factor; ours22.push({ n, x: r.pivot, y: f2, lo: f2 * (1 - rel), hi: f2 * (1 + rel) }); }
   }
   for (const [n, p] of Object.entries(S.paper)) {
     const lam = S.filters[n] ? S.filters[n].pivot : PIVOT[n];
@@ -846,15 +848,15 @@ function sed() {
   }
   const ax = axes(svg, { x: [2, 18], y: [1e-19, 1e-16], logx: true, logy: true, xticks: [2, 3, 4, 5, 7, 10, 15], yticks: [1e-19, 1e-18, 1e-17, 1e-16],
     yfmt: v => "10" + sup(Math.round(Math.log10(v))), xlabel: "波长（μm）", ylabel: "F_λ（W m⁻² μm⁻¹）", m: { l: 58 } });
-  const draw = (pts, col, off) => pts.forEach(p => {
+  const draw = (pts, col, who) => pts.forEach(p => {
     el("line", { x1: ax.X(p.x), x2: ax.X(p.x), y1: ax.Y(Math.max(p.lo, 1e-20)), y2: ax.Y(p.hi), stroke: col, "stroke-width": 1.5 }, svg);
     el("circle", { cx: ax.X(p.x), cy: ax.Y(p.y), r: 5, fill: col, stroke: C.card, "stroke-width": 2 }, svg);
     const hit = el("circle", { cx: ax.X(p.x), cy: ax.Y(p.y), r: 12, fill: "transparent" }, svg);
-    hit.addEventListener("pointermove", e => showTip(e, tipNode([[sci(p.y, 2), "W m⁻² μm⁻¹"], [p.n, off ? "论文" : "本页"]])));
+    hit.addEventListener("pointermove", e => showTip(e, tipNode([[sci(p.y, 2), "W m⁻² μm⁻¹"], [p.n, who]])));
     hit.addEventListener("pointerleave", hideTip);
   });
-  draw(paper, C.s2, true); draw(ours, C.s1, false);
-  legend($("#sed-legend"), [{ color: C.s1, label: "本页", dot: true }, { color: C.s2, label: "Carter 等 2023（略右移以免重叠）", dot: true }]);
+  draw(paper, C.s2, "论文"); draw(ours22, C.s3, "本页 · 按 2022 定标"); draw(ours, C.s1, "本页 · 当前定标");
+  legend($("#sed-legend"), [{ color: C.s1, label: "本页 · 当前定标（略左移）", dot: true }, { color: C.s3, label: "本页 · 按 2022 定标", dot: true }, { color: C.s2, label: "Carter 等 2023（略右移）", dot: true }]);
 }
 
 // ---------- RGB composite
@@ -873,20 +875,25 @@ function rgb() {
 
 // ---------- differences & limits
 function diffs() {
-  const box = $("#diffs"), F = S.filters;
-  const rows = Object.entries(F);
-  const dm = rows.map(([n, r]) => r.dmag - S.paper[n].dmag);
-  const ds = rows.map(([n, r]) => r.sep_mas - S.paper[n].sep);
-  const dp = rows.map(([n, r]) => r.pa - S.paper[n].pa);
+  const box = $("#diffs"), rows = Object.entries(S.filters);
   const mean = a => a.reduce((s, v) => s + v, 0) / a.length;
+  const sgn = v => (v >= 0 ? "+" : "−") + fmt(Math.abs(v), 2);
+  const P = n => S.paper[n];
+  const ds = rows.map(([n, r]) => r.sep_mas - P(n).sep), dp = rows.map(([n, r]) => r.pa - P(n).pa);
+  const d22 = rows.filter(([, r]) => r.cal2022).map(([n, r]) => [n, r.cal2022.dmag - P(n).dmag, Math.hypot(r.emb, P(n).edmag)]);
+  const nIn = d22.filter(([, d, e]) => Math.abs(d) <= e).length;
+  const nirc = rows.filter(([n]) => !n.endsWith("C")).map(([, r]) => r.cal2022 ? (r.cal2022.factor - 1) * 100 : NaN).filter(isFinite);
+  const miri = rows.filter(([n]) => n.endsWith("C")).map(([, r]) => r.cal2022 ? (r.cal2022.factor - 1) * 100 : NaN).filter(isFinite);
   const items = [
-    `<b>结果</b>：${rows.length} 个波段里行星都被清楚地重新探测到。与论文相比，星等差平均相差 ${fmt(mean(dm), 3)} mag（逐波段 ${dm.map(v => (v >= 0 ? "+" : "") + fmt(v, 2)).join("、")}），角距离平均相差 ${fmt(mean(ds), 0)} mas，位置角平均相差 ${fmt(mean(dp), 1)}°。`,
-    `<b>恒星亮度不是独立测量的</b>：恒星被挡住，对比度要靠恒星在各波段的模型亮度。这里直接用了论文的恒星模型星等 m★，所以“Δ”的比较检验的是行星流量（和管线的绝对定标），不是恒星模型。`,
-    `<b>Vega 零点</b>：这里用 CALSPEC 织女星光谱与 stpsf 的滤光片曲线算零点；论文表中 m_b 与流量换算隐含的零点比这里高 2–6%（不同的带内加权约定），所以 F_λ 的比较会有同等大小的系统差。`,
-    `<b>位置角</b>：本页各波段的位置角比论文平均${mean(dp) < 0 ? "小" : "大"} ${fmt(Math.abs(mean(dp)), 1)}°，而且${dp.every(v => v < 0) || dp.every(v => v > 0) ? "方向一致" : "方向不一"}。各波段共用同一套天球坐标（管线 WCS 给出的望远镜滚转角），所以一致的偏差更像是坐标参考的差别（论文用的是 2022 年的管线版本，本页用的是 jwst 3.0 与当前的参考文件），而不是单个波段的拟合问题。`,
-    `<b>行星模型</b>：负行星拟合用的是 stpsf 模型，论文用的是 pyKLIP 的 KLIP 前向模型加 MCMC。两者处理 KLIP 自减的方式不同，但都在拟合中包含了它。误差这里用 12 个方位角的注入—恢复估计，论文也做了类似的处理。`,
-    `<b>1/f 噪声</b>：论文的“伪参考像元”逐行修正在这里实测会加重条纹，所以换成了 2024 年以后官方管线才有的 clean_flicker_noise 步骤。这是本页与论文流程最主要的差别。`,
-    `<b>没有做的</b>：轨道拟合（论文用 orbitize! 结合 SPHERE 历元）、热光度与质量推导、大气模型拟合，以及灵敏度换算成质量极限。这些都建立在上面的测光天体测量之上。`,
+    `<b>结果</b>：${rows.length} 个波段里行星都被清楚地重新探测到。角距离与论文平均相差 ${fmt(mean(ds), 0)} mas，位置角平均相差 ${fmt(mean(dp), 1)}°。换算到论文的定标后，行星亮度逐波段相差 ${d22.map(([n, d]) => `${n} ${sgn(d)}`).join("、")} mag，${nIn} / ${d22.length} 个在 1σ 以内（正值表示本页测得更暗）。`,
+    `<b>定标系数变了</b>：同一份原始数据，用当前参考文件（CRDS jwst_1584）和论文当时的参考文件（jwst_1041，2022 年底）得到的亮度不同——NIRCam 日冕仪各滤光片${nirc.length ? `按 2022 系数会${nirc.map(v => (v >= 0 ? "亮 " : "暗 ") + fmt(Math.abs(v), 0) + "%").join("、")}` : "相差几个百分点"}${miri.length ? `，MIRI 按 2022 系数会暗 ${miri.map(v => fmt(Math.abs(v), 0) + "%").join("、")}` : ""}。这几年 STScI 用更多标准星重新标定了绝对流量（MIRI 还包含长波段灵敏度随时间下降的修正），所以“当前定标”一列才是本页推荐的数值，而和论文的比较要先换算。`,
+    `<b>恒星亮度不是独立测量的</b>：恒星被挡住，对比度要靠恒星在各波段的模型亮度。这里直接用了论文的恒星模型星等 m★，所以“Δ”的比较检验的是行星流量，不是恒星模型。`,
+    `<b>织女星零点</b>：这里用 CALSPEC 织女星光谱与 stpsf 的滤光片曲线算零点；论文表中 m<sub>b</sub> 与流量的换算隐含的零点比这里高 2–6%（带内加权约定不同）。为了不把这个约定差混进来，和论文的亮度比较是在流量密度 F<sub>λ</sub> 上做的。`,
+    `<b>位置角</b>：本页各波段的位置角比论文平均${mean(dp) < 0 ? "小" : "大"} ${fmt(Math.abs(mean(dp)), 1)}°，${dp.every(v => v < 0) || dp.every(v => v > 0) ? "方向一致" : "有正有负"}，大多在误差之内。所有波段共用管线 WCS 给出的望远镜滚转角，论文用的是 2022 年的管线版本，本页用的是 jwst 3.0。`,
+    `<b>行星模型</b>：负行星拟合用的是 stpsf 模型，论文用的是 spaceKLIP / webbpsf_ext 的模型加 MCMC。两者都在拟合中包含了 KLIP 自减。误差这里用 12 个方位角的注入—恢复估计（NIRCam 再加 5%、MIRI 15% 的绝对定标误差，与论文相同）。`,
+    `<b>1/f 噪声</b>：论文的“伪参考像元”逐行修正在这里实测会加重条纹，所以换成了官方管线后来加入的 clean_flicker_noise 步骤。这是本页与论文流程最主要的差别。`,
+    `<b>一个差点没发现的错误</b>：最初的静态坏像素规则（比周围 3×3 中值高出 8 倍局部噪声就替换）在一个滚转角里把行星最亮的两个像素当成坏像素“修掉”了（48 → 28 MJy/sr）。那时测出的 F444W 亮度反而和论文几乎一模一样——是两个误差碰巧抵消。加上“孤立”条件（8 个邻居都不亮）后，行星峰值保留，ADI 的信噪比从 12 升到 27，位置角也更接近论文。`,
+    `<b>没有做的</b>：轨道拟合（论文用 orbitize! 结合 SPHERE 历元）、热光度与质量推导、大气模型拟合，以及把灵敏度换算成质量极限。这些都建立在上面的测光与天体测量之上。`,
   ];
   for (const t of items) { const p = h("p", {}, box); p.innerHTML = t; }
 }

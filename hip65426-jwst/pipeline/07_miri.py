@@ -194,6 +194,7 @@ def analyse(filt):
           f'  SNR ADI+RDI {snrs["ADIRDI"][K_FIT - 1]:.1f}')
     clean = ana.reduce(empty, meta, 'ADIRDI', K_FIT)
     np.savez_compressed(SUB / f'{filt}_analysis.npz', clean=clean, final=final, unit=unit)
+    res = ana.photcal(res, meta)        # + the result in the paper's 2022 calibration
     (SUB / f'{filt}_analysis.json').write_text(json.dumps(res, indent=1, default=float))
 
 

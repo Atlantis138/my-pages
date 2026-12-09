@@ -51,17 +51,41 @@ if __name__ == '__main__':
         print(f, {k: round(v, 4) if v > 1e-3 else v for k, v in i.items()})
 
 
-def coron_photom_ratio(filt, calfile):
-    """PHOTMJSR(CLEAR) / PHOTMJSR(MASKRND) from the photom reference file the pipeline used.
 
-    The pipeline converts coronagraphic DN/s to MJy/sr with the MASKRND coefficient, i.e. the
-    CLEAR (unocculted, no Lyot stop) calibration divided by this ratio.  The ratio is meant to
-    be the Lyot-stop throughput, but it differs from the optical model (stpsf) by 10-30 %
-    depending on the filter, so the choice of normalisation matters at the 0.1 mag level."""
-    import os
+PAPER_CONTEXT = 'jwst_1041.pmap'   # CRDS context of Carter et al. 2023 (pipeline 1.9.4)
+
+
+def _photmjsr(path, filt, pupil, subarray):
     from astropy.io import fits
-    ref = fits.getheader(calfile)['R_PHOTOM'].replace('crds://', '')
-    path = Path(os.environ['CRDS_PATH']) / 'references' / 'jwst' / 'nircam' / ref
     d = fits.getdata(path, 1)
-    v = {r['pupil']: float(r['photmjsr']) for r in d if r['filter'] == filt}
-    return v['CLEAR'] / v['MASKRND'], ref
+    cols = d.columns.names
+    best = None
+    for r in d:
+        if r['filter'].strip() != filt or ('pupil' in cols and r['pupil'].strip() != pupil):
+            continue
+        sub = r['subarray'].strip() if 'subarray' in cols else 'GENERIC'
+        if sub == subarray:
+            return float(r['photmjsr'])
+        if sub in ('GENERIC', 'FULL') and best is None:
+            best = float(r['photmjsr'])
+    return best
+
+
+def calibration_change(calfile):
+    """PHOTMJSR used for this exposure now, and the one the paper's CRDS context
+    (jwst_1041, end of 2022) would have used.  Both are in-flight absolute calibrations;
+    the coefficients changed by -4 % ... +59 % between the two, depending on the filter.
+    Returns (old, new, old_ref, new_ref); flux_2022 = flux_now * old / new."""
+    import os, crds
+    from crds import api
+    from astropy.io import fits
+    h0, h1 = fits.getheader(calfile), fits.getheader(calfile, 1)
+    params = {k: v for k, v in {**dict(h1), **dict(h0)}.items() if isinstance(v, (str, int, float))}
+    old_ref = crds.getrecommendations(params, reftypes=['photom'], context=PAPER_CONTEXT, observatory='jwst')['photom']
+    new_ref = h0['R_PHOTOM'].replace('crds://', '')
+    inst = h0['INSTRUME'].lower()
+    root = Path(os.environ['CRDS_PATH']) / 'references' / 'jwst' / inst
+    if not (root / old_ref).exists():
+        api.dump_files(PAPER_CONTEXT, [old_ref])
+    filt, pupil, sub = h0['FILTER'], h0.get('PUPIL', 'CLEAR'), h0['SUBARRAY']
+    return (_photmjsr(root / old_ref, filt, pupil, sub), _photmjsr(root / new_ref, filt, pupil, sub), old_ref, new_ref)

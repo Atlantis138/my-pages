@@ -12,10 +12,11 @@ errors         inject the best-fit planet at 12 other position angles of the emp
                systematic 0.1 px for the absolute star position (as in the paper).
 SNR            aperture photometry vs. a ring of independent apertures at the same
                separation, with the small-sample t-statistic correction (Mawet+ 2014).
-calibration    the planet model is normalised to the stpsf Lyot-stop throughput; the data
-               are in the pipeline's coronagraphic (MASKRND) calibration, which assumes a
-               different Lyot throughput.  photcal() puts both on the CLEAR (unocculted)
-               absolute calibration: flux *= ratio(photom file) / t_lyot(stpsf).
+calibration    the data are in the current in-flight coronagraphic calibration (MASKRND,
+               measured on standard stars away from the mask), so the planet model is
+               normalised to an unocculted source (divided by the stpsf Lyot throughput).
+               photcal() also converts the result to the calibration the paper used
+               (CRDS jwst_1041, 2022) for a like-for-like comparison.
 contrast       5-sigma-equivalent (false-alarm probability 2.9e-7) detection limit per
                separation, corrected for KLIP + coronagraph throughput from injections,
                divided by the stellar flux.
@@ -28,7 +29,7 @@ from scipy.optimize import minimize
 from scipy import stats
 from scipy.ndimage import fourier_shift
 from common import ALIGN, SUB, S2, WORK, PAPER, NIRCAM_FILTERS, quiet
-from photometry import filter_info, coron_photom_ratio
+from photometry import filter_info, calibration_change
 import importlib
 
 psfsub = importlib.import_module('04_psfsub')
@@ -334,26 +335,30 @@ def run(filt):
 
 
 def photcal(res, meta):
-    """Put the fitted flux on the CLEAR (unocculted-star) absolute calibration.
+    """Add the result converted to the paper's (2022) calibration coefficients.
 
-    data [MJy/sr] = DN/s * PHOTMJSR(CLEAR) / ratio  ->  a source of true flux F appears as
-    F * t_lyot_true / ratio.  The model assumes t_lyot_true / ratio = 1; taking the optical
-    model's Lyot throughput as the truth, F_true = F_fit * ratio / t_lyot."""
-    if 'photcal' in res:
-        return res
+    The pipeline multiplies DN/s by PHOTMJSR; the same data reduced with the 2022 reference
+    file would be brighter by old/new, and so would every fitted flux."""
     filt = res['filter']
-    ratio, ref = coron_photom_ratio(filt, S2 / f"{meta[0]['root']}_calints.fits")
-    corr = ratio / res['t_lyot']
+    if 'flux_fit_jy' in res:                       # undo an earlier (withdrawn) Lyot rescaling
+        corr = res['flux_jy'] / res['flux_fit_jy']
+        res['flux_jy'] = res.pop('flux_fit_jy')
+        res['cc_contrast'] = [c / corr for c in res['cc_contrast']]
+        res.pop('photcal', None)
     info = filter_info(filt)
-    flux = res['flux_jy'] * corr
-    mb = -2.5 * np.log10(flux / info['zp_jy'])
-    res.update(flux_fit_jy=res['flux_jy'], flux_jy=flux, mb=mb, dmag=mb - PAPER[filt]['mstar'],
-               contrast=flux / res['fstar_jy'], cc_contrast=[c * corr for c in res['cc_contrast']],
-               photcal=dict(ratio=ratio, t_lyot=res['t_lyot'], corr=corr, ref=ref))
-    print(f"  photcal: {ref} ratio {ratio:.4f} / stpsf Lyot {res['t_lyot']:.4f} = {corr:.3f}"
-          f"  ->  m_b {mb:.3f}  dmag {mb - PAPER[filt]['mstar']:.3f}  (paper {PAPER[filt]['dmag']})")
+    mb = -2.5 * np.log10(res['flux_jy'] / info['zp_jy'])
+    res.update(mb=mb, dmag=mb - PAPER[filt]['mstar'], contrast=res['flux_jy'] / res['fstar_jy'])
+    old, new, old_ref, new_ref = calibration_change(S2 / f"{meta[0]['root']}_calints.fits")
+    f22 = res['flux_jy'] * old / new
+    # compare in flux density, so that the (convention-dependent) Vega zero point drops out:
+    # dmag in the paper's own convention = paper dmag - 2.5 log10(F_lambda ours / F_lambda paper)
+    flam22 = f22 * 1e-26 * 2.99792458e14 / info['pivot'] ** 2          # W m-2 um-1
+    dmag22 = PAPER[filt]['dmag'] - 2.5 * np.log10(flam22 / PAPER[filt]['flux'])
+    res['cal2022'] = dict(photmjsr_old=old, photmjsr_new=new, ref_old=old_ref, ref_new=new_ref,
+                          factor=old / new, flux_jy=f22, flam=flam22, dmag=dmag22)
+    print(f"  calibration: {new_ref} {new:.4f}  vs 2022 {old_ref} {old:.4f}  ->  dmag now {res['dmag']:.3f};"
+          f" 2022 calibration, paper's zero point {dmag22:.3f}  (paper {PAPER[filt]['dmag']} +- {PAPER[filt]['edmag']})")
     return res
-
 
 if __name__ == '__main__':
     quiet()

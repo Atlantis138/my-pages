@@ -27,7 +27,7 @@ import sys, json
 import numpy as np
 from scipy.optimize import minimize
 from scipy import stats
-from scipy.ndimage import fourier_shift
+from scipy.ndimage import fourier_shift, gaussian_filter
 from common import ALIGN, SUB, S2, WORK, PAPER, NIRCAM_FILTERS, quiet, load_opd
 from photometry import filter_info, calibration_change
 import importlib
@@ -83,6 +83,9 @@ class PlanetModel:
     def __init__(self, filt, meta, star0, sep=0.82, pa=150.0, n=41):
         self.n = n
         self.sep0 = sep
+        # 03_align smooths the undersampled F250M frames (Gaussian, sigma 1.3 px); the planet
+        # model must be smoothed the same way, or the fit underestimates the flux ~2x
+        self.smooth = 1.3 if filt == 'F250M' else 0.0
         th = throughputs(filt)
         self.tm = lambda r: np.interp(r, th['radii'], th['t_mask'])
         self.cache = WORK / f'model_planet_{filt}.npz'
@@ -127,6 +130,8 @@ class PlanetModel:
         fx, fy = c + dx - jx, c + dy - jy
         h = self.n // 2
         sh = np.fft.ifftn(fourier_shift(np.fft.fftn(np.pad(p, 4)), (fy, fx))).real[4:-4, 4:-4]
+        if getattr(self, 'smooth', 0):
+            sh = gaussian_filter(sh, self.smooth)
         y0, x0 = jy - h, jx - h
         ys, xs = slice(max(y0, 0), min(y0 + self.n, size)), slice(max(x0, 0), min(x0 + self.n, size))
         out[ys, xs] = sh[ys.start - y0:ys.stop - y0, xs.start - x0:xs.stop - x0]

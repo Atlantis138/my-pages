@@ -111,10 +111,13 @@ class MiriPlanetModel(ana.PlanetModel):
         self.n, self.sep0 = n, sep
         self.tm = lambda r: 1.0
         self.cache = WORK / f'model_planet_{filt}.npz'
+        # the FQPM attenuation depends strongly on where the planet sits relative to the
+        # quadrant edges, so a cached model is only reused for (nearly) the same position
         if self.cache.exists():
             z = np.load(self.cache)
-            self.psf = {int(k[1:]): z[k] for k in z.files if k.startswith('r')}
-            return
+            if 'pa0' in z.files and abs(z['sep0'] - sep) < 0.03 and abs(((z['pa0'] - pa + 180) % 360) - 180) < 2:
+                self.psf = {int(k[1:]): z[k] for k in z.files if k.startswith('r')}
+                return
         mask = {'F1140C': 'FQPM1140', 'F1550C': 'FQPM1550'}[filt]
         mi = stpsf.MIRI()
         mi.filter, mi.image_mask, mi.pupil_mask = filt, mask, 'MASKFQPM'
@@ -142,7 +145,7 @@ class MiriPlanetModel(ana.PlanetModel):
             crop = img[jy - h:jy + h + 1, jx - h:jx + h + 1]
             crop = np.fft.ifftn(ana.fourier_shift(np.fft.fftn(np.pad(crop, 8)), (jy - cy, jx - cx))).real[8:-8, 8:-8]
             self.psf[roll] = crop / t_lyot
-        np.savez(self.cache, sep0=sep, t_lyot=t_lyot, **{f'r{k}': v for k, v in self.psf.items()})
+        np.savez(self.cache, sep0=sep, pa0=pa, t_lyot=t_lyot, **{f'r{k}': v for k, v in self.psf.items()})
 
 
 def analyse(filt):
@@ -163,6 +166,7 @@ def analyse(filt):
         r0 = json.loads(prev.read_text())
         sep0, pa0 = r0['sep_mas'] / 1e3, r0['pa']
     model = MiriPlanetModel(filt, meta, z['star0'], sep0, pa0)
+    model_pos = (sep0, pa0)
     unit = ana.reduce(ana.inject(np.zeros_like(cube), meta, model, sep0, pa0, 1.0), meta, 'ADIRDI', K_FIT)
     n = final.shape[-1]
     ap0 = ana.ap_mask(n, (n - 1) / 2 - sep0 / scale * np.sin(np.deg2rad(pa0)),
@@ -171,6 +175,13 @@ def analyse(filt):
     print(f'  first guess: sep {sep0 * 1e3:.0f} mas, PA {pa0:.1f}, flux {f0 * 1e6:.0f} uJy')
     sep, pa, flux, opt = ana.fit_planet(cube, meta, model, scale, (sep0, pa0, f0), rfit=3.0)
     print(f'  fit: sep {sep * 1e3:.0f} mas  PA {pa:.1f}  flux {flux * 1e6:.1f} uJy  ({opt.nit} it)')
+    for it in range(2):        # rebuild the model at the fitted position, refit
+        if abs(sep - model_pos[0]) < 0.03 and abs(((pa - model_pos[1] + 180) % 360) - 180) < 2:
+            break
+        model_pos = (sep, pa)
+        model = MiriPlanetModel(filt, meta, z['star0'], sep, pa)
+        sep, pa, flux, opt = ana.fit_planet(cube, meta, model, scale, (sep, pa, flux), rfit=3.0)
+        print(f'  refit with model at the fitted position: sep {sep * 1e3:.0f} mas  PA {pa:.1f}  flux {flux * 1e6:.1f} uJy')
     empty = ana.inject(cube, meta, model, sep, pa, flux, -1)
     pas = [p for p in np.linspace(0, 360, 12, endpoint=False) + pa if abs(((p - pa + 180) % 360) - 180) > 50]
     # avoid the four FQPM quadrant edges (planet throughput collapses there): keep only PAs

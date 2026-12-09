@@ -137,6 +137,20 @@ def gaia_cone(ra, dec, radius_deg):
 
 
 # ---------------------------------------------------------------- per object
+def ranging_family(rg, rows, n_per=25, seed=3):
+    """Two-night orbit family: for every acceptable distance rho, the best fit plus
+    draws from the covariance of the other five attributable parameters."""
+    R0, V0, t0 = np.array(rg["R0"]), np.array(rg["V0"]), rg["t0"]
+    rs = np.random.default_rng(seed)
+    fam = []
+    for r in rows:
+        draws = [np.array(r["p"])] + list(rs.multivariate_normal(r["p"], r["cov5"], n_per))
+        for p in draws:
+            st, lt = ob.attributable_to_state((p[0], p[1], p[2], p[3], r["rho"], p[4]), R0, V0)
+            fam.append((st, t0 - lt))
+    return fam
+
+
 def obs_from_list(L):
     jd = np.array([o["jd"] for o in L])
     tdb, R, _ = ob.observer_state(jd)
@@ -167,7 +181,7 @@ def run_object(rg, D, frames, days):
     rows = [r for r, ok in zip(rg["rows"], rg["ok"]) if ok]
     best = min(rows, key=lambda r: r["chi2"])
     fit = None
-    family = [(np.array(r["state"]), r["epoch"]) for r in rows]
+    family = ranging_family(rg, rows)
 
     def refit():
         nonlocal fit, family
@@ -250,18 +264,11 @@ def run_object(rg, D, frames, days):
                     score = np.sqrt(dd)
                     good = ok & (score < 5) & (np.hypot(cx, cy) < max(4.0, 5 * np.sqrt(np.trace(cv))))
                 else:
-                    # distance to the ranging 'line of variations' (family is ordered by rho);
-                    # the lateral uncertainty grows with the extrapolation, so does the tolerance
-                    lx, ly = dx, dy
-                    dmin = np.full(len(C), np.inf)
-                    for a in range(len(lx) - 1):
-                        ax, ay, bx, by = lx[a], ly[a], lx[a + 1], ly[a + 1]
-                        vx, vy = bx - ax, by - ay
-                        L2 = vx * vx + vy * vy
-                        tt = np.clip(((cx - ax) * vx + (cy - ay) * vy) / L2, 0, 1) if L2 > 0 else 0
-                        dmin = np.minimum(dmin, np.hypot(cx - ax - tt * vx, cy - ay - tt * vy))
+                    # distance to the nearest member of the sampled two-night orbit family
+                    d2 = (cx[:, None] - dx[None, :]) ** 2 + (cy[:, None] - dy[None, :]) ** 2
+                    dmin = np.sqrt(d2.min(axis=1))
                     score = dmin
-                    good = ok & (dmin < 4.0 + 0.1 * sp)
+                    good = ok & (dmin < 2.5 + 0.05 * sp)
                 idx = np.where(good)[0]
                 if len(idx) == 0:
                     say(f"  {r['obsdate'][:16]} {r['filtercode']} spread {sp:7.1f}\"  not found "

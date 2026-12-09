@@ -52,7 +52,13 @@ def fit_at_rho(rho, p0, t0, R0, V0, obs):
     sol = least_squares(res, p0, x_scale=[1e-5, 1e-5, 1e-4, 1e-4, 1e-3], method="lm")
     att = (*sol.x[:4], rho, sol.x[4])
     st, lt = ob.attributable_to_state(att, R0, V0)
-    return sol.x, float(np.sum(sol.fun ** 2)), st, t0 - lt
+    chi2 = float(np.sum(sol.fun ** 2))
+    dof = max(1, len(sol.fun) - 5)
+    try:
+        cov = np.linalg.inv(sol.jac.T @ sol.jac) * max(1.0, chi2 / dof)
+    except np.linalg.LinAlgError:
+        cov = np.diag([1e-12] * 5)
+    return sol.x, chi2, st, t0 - lt, cov
 
 
 def initial_attributable(obs, t0):
@@ -83,11 +89,12 @@ def main():
             rho = RHO_GRID[k]
             near = [kk for kk in best_p if abs(kk - k) == 1]
             p_start = best_p[near[0]] if near else p
-            px, chi2, st, ep = fit_at_rho(rho, p_start, t0, R0, V0, obs)
+            px, chi2, st, ep, cov = fit_at_rho(rho, p_start, t0, R0, V0, obs)
             best_p[k] = px
             el = ob.state_to_elements(st, ep)
             rows.append(dict(rho=float(rho), chi2=chi2, a=float(el["a"]), e=float(el["e"]),
-                             i=float(el["i"]), q=float(el["q"]), state=st.tolist(), epoch=float(ep)))
+                             i=float(el["i"]), q=float(el["q"]), state=st.tolist(), epoch=float(ep),
+                             p=px.tolist(), cov5=cov.tolist()))
         rows.sort(key=lambda r: r["rho"])
         chi = np.array([r["chi2"] for r in rows])
         bound = np.array([0 < r["a"] and r["e"] < 1 for r in rows])
@@ -98,6 +105,7 @@ def main():
         print(f"obj{n:02d} mag {L['mag']:.2f}: ndet={len(obs['ra'])} chi2_min={cmin:.1f} (dof {2 * len(obs['ra']) - 5})"
               f"  acceptable rho {min(rr):.2f}-{max(rr):.2f} AU  a {min(aa):.2f}-{max(aa):.2f} AU", flush=True)
         out.append(dict(obj=n, mag=L["mag"], nights=L["nights"], ids=L["ids"], t0=t0, jd0=jd0,
+                        R0=R0.tolist(), V0=V0.tolist(),
                         rows=rows, ok=ok.tolist(), chi2_min=float(cmin)))
     json.dump(out, open(os.path.join(WORK, "ranging.json"), "w"))
 

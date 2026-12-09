@@ -4,6 +4,7 @@
 
 | 作品 | 文件夹 |
 |---|---|
+| 从 JWST 原始读数到系外行星 HIP 65426 b（日冕仪数据 → KLIP → 测光天体测量） | `hip65426-jwst/` |
 | 复现一次小行星发现（ZTF 图像 → 轨道 → 证认） | `asteroid-discovery/` |
 | 盖亚 DR4 专题（三维银河、赫罗图） | `gaia-dr4/` |
 | 环乡（环世界小镇的后山） | `ring-hometown/` |
@@ -16,4 +17,4 @@
 | 看得见的量子计算 | `quantum-computing/` |
 | 标准模型粒子图谱 | `standard-model/` |
 
-本地查看请在仓库根目录运行 `python -m http.server`，再打开 http://localhost:8000 （直接双击打开时，珠峰页的数据文件、设计风格图鉴和深空航迹的模块会载入失败）。设计风格图鉴的目录结构与扩展方法见 `design-styles/README.md`；深空航迹的结构与新增任务的规范见 `space-missions/README.md`、`space-missions/GUIDE.md`。
+本地查看请在仓库根目录运行 `python -m http.server`，再打开 http://localhost:8000 （直接双击打开时，珠峰页的数据文件、设计风格图鉴和深空航迹的模块会载入失败）。设计风格图鉴的目录结构与扩展方法见 `design-styles/README.md`；深空航迹的结构与新增任务的规范见 `space-missions/README.md`、`space-missions/GUIDE.md`；HIP 65426 b 页面的处理脚本见 `hip65426-jwst/pipeline/README.md`。

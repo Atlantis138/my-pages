@@ -29,6 +29,7 @@ D_MIN, D_MAX = 15.0, 200.0
 G_STEP = 6e-4                    # step in 1/D (1/AU)
 TOL_SEARCH, TOL_FINAL = 1.5, 1.0
 MIN_NIGHTS = 3
+MAX_GAP = 5                      # a link is seeded by two of its nights at most 5 days apart
 
 
 def observer_bary(t):
@@ -70,73 +71,91 @@ def main():
     t_mean = np.array([np.mean(tr["t"]) for tr in trk])
 
     gammas = np.arange(1 / D_MAX, 1 / D_MIN + G_STEP, G_STEP)
+    first = starts[:-1]
+    last = starts[1:] - 1
+    span = det_t[last] - det_t[first]                       # days
+    sig_v = np.where(span > 0, np.sqrt(2) * 0.3 * ARC / np.maximum(span, 1e-6), np.inf)
     links = {}
     t0 = time.time()
+    n_pairs_tot = 0
     for gi, g in enumerate(gammas):
         D = 1 / g
         P = R + D * det_u - R_ref
         w = P / np.linalg.norm(P, axis=1)[:, None]
-        # tracklet mean direction in the corrected frame
-        wm = np.add.reduceat(w, starts[:-1])
+        wm = np.add.reduceat(w, first)
         wm /= np.linalg.norm(wm, axis=1)[:, None]
+        vt = np.where(span[:, None] > 0, (w[last] - w[first]) / np.maximum(span, 1e-6)[:, None], 0.0)
         r_helio = D + 1.0
-        omega = np.sqrt(2 * GM / r_helio) / D           # rad/day, escape speed bound
-        trees = {n: (np.where(night == n)[0], cKDTree(wm[night == n])) for n in nights}
+        omega = np.sqrt(2 * GM / r_helio) / D           # rad/day, escape-speed bound
+        # a tracklet whose own motion (seen from the fixed point) is faster than allowed is skipped
+        okv = np.linalg.norm(vt, axis=1) - 3 * sig_v <= omega
+        idx_n = {n: np.where((night == n) & okv)[0] for n in nights}
+        trees = {n: cKDTree(wm[i]) for n, i in idx_n.items() if len(i)}
+        tmed = {n: float(np.median(t_mean[i])) for n, i in idx_n.items() if len(i)}
         for a_i, n1 in enumerate(nights):
-            ia, _ = trees[n1]
+            ia = idx_n[n1]
             if not len(ia):
                 continue
             for n2 in nights[a_i + 1:]:
-                ib, tb = trees[n2]
+                if n2 - n1 > MAX_GAP:
+                    break
+                ib = idx_n[n2]
                 if not len(ib):
                     continue
-                dtn = n2 - n1 + 0.5
-                r = omega * dtn + TOL_SEARCH * ARC
-                hits = tb.query_ball_point(wm[ia], r)
-                for a, hl in zip(ia, hits):
-                    for hb in hl:
-                        b = ib[hb]
-                        dt = t_mean[b] - t_mean[a]
-                        vel = (wm[b] - wm[a]) / dt
-                        members, ns = [a, b], {n1, n2}
-                        for n3 in nights:
-                            if n3 in ns:
-                                continue
-                            ic, tc = trees[n3]
-                            if not len(ic):
-                                continue
-                            # predict at the mean time of night n3 (approx) for each tracklet there
-                            pred = wm[a] + vel * (n3 + 0.3 - t_mean[a] + 0.2 * 0)
-                            pred /= np.linalg.norm(pred)
-                            cand = tc.query_ball_point(pred, omega * 0.3 + 30 * ARC)
-                            for hc in cand:
-                                c = ic[hc]
-                                pc = wm[a] + vel * (t_mean[c] - t_mean[a])
-                                pc /= np.linalg.norm(pc)
-                                if np.linalg.norm(wm[c] - pc) < 3 * TOL_SEARCH * ARC:
-                                    members.append(c)
-                                    ns.add(n3)
-                        if len(ns) < MIN_NIGHTS:
-                            continue
-                        idx = np.concatenate([np.arange(starts[m], starts[m + 1]) for m in members])
+                r = omega * (n2 - n1 + 0.5) + TOL_SEARCH * ARC
+                hits = trees[n2].query_ball_point(wm[ia], r)
+                A = np.repeat(ia, [len(h) for h in hits])
+                if not len(A):
+                    continue
+                B = ib[np.concatenate([np.asarray(h, int) for h in hits])]
+                dt = t_mean[B] - t_mean[A]
+                vel = (wm[B] - wm[A]) / dt[:, None]
+                # consistency with each tracklet's own motion
+                tol_v = lambda k: 3 * sig_v[k] + 2 * TOL_SEARCH * ARC / np.maximum(dt, 0.5)  # noqa
+                ok = (np.linalg.norm(vel - vt[A], axis=1) <= tol_v(A)) & \
+                     (np.linalg.norm(vel - vt[B], axis=1) <= tol_v(B)) & \
+                     (np.linalg.norm(vel, axis=1) <= omega * 1.05)
+                A, B, vel = A[ok], B[ok], vel[ok]
+                n_pairs_tot += len(A)
+                if not len(A):
+                    continue
+                extra = defaultdict(list)          # pair index -> matched tracklets on other nights
+                for n3 in nights:
+                    if n3 in (n1, n2) or n3 not in trees:
+                        continue
+                    pred = wm[A] + vel * (tmed[n3] - t_mean[A])[:, None]
+                    pred /= np.linalg.norm(pred, axis=1)[:, None]
+                    rr = omega * 0.3 + 3 * TOL_SEARCH * ARC
+                    h3 = trees[n3].query_ball_point(pred, rr)
+                    pi = np.repeat(np.arange(len(A)), [len(h) for h in h3])
+                    if not len(pi):
+                        continue
+                    C = idx_n[n3][np.concatenate([np.asarray(h, int) for h in h3])]
+                    pc = wm[A[pi]] + vel[pi] * (t_mean[C] - t_mean[A[pi]])[:, None]
+                    pc /= np.linalg.norm(pc, axis=1)[:, None]
+                    good = np.linalg.norm(wm[C] - pc, axis=1) < 3 * TOL_SEARCH * ARC
+                    for p, c in zip(pi[good], C[good]):
+                        extra[p].append(c)
+                for p, cs in extra.items():
+                    a, b = A[p], B[p]
+                    mem = [a, b] + cs
+                    idx = np.concatenate([np.arange(starts[m], starts[m + 1]) for m in mem])
+                    res, _ = line_fit(det_t[idx], w[idx])
+                    while res.max() > TOL_SEARCH and len(mem) > 2:
+                        worst = det_k[idx][np.argmax(res)]
+                        mem.remove(worst)
+                        idx = np.concatenate([np.arange(starts[m], starts[m + 1]) for m in mem])
                         res, _ = line_fit(det_t[idx], w[idx])
-                        # iteratively drop the worst tracklet while the fit is bad
-                        mem = list(members)
-                        while res.max() > TOL_SEARCH and len(mem) > 2:
-                            worst = det_k[idx][np.argmax(res)]
-                            mem.remove(worst)
-                            idx = np.concatenate([np.arange(starts[m], starts[m + 1]) for m in mem])
-                            res, _ = line_fit(det_t[idx], w[idx])
-                        if len({night[m] for m in mem}) < MIN_NIGHTS or res.max() > TOL_SEARCH:
-                            continue
-                        key = tuple(sorted(int(m) for m in mem))
-                        rms = float(np.sqrt(np.mean(res ** 2)))
-                        if key not in links or rms < links[key]["rms"]:
-                            links[key] = dict(tracklets=list(key), D=float(D), rms=rms, max=float(res.max()),
-                                              nights=sorted(int(night[m]) for m in set(mem)))
+                    if len({night[m] for m in mem}) < MIN_NIGHTS or res.max() > TOL_SEARCH:
+                        continue
+                    key = tuple(sorted(int(m) for m in mem))
+                    rms = float(np.sqrt(np.mean(res ** 2)))
+                    if key not in links or rms < links[key]["rms"]:
+                        links[key] = dict(tracklets=list(key), D=float(D), rms=rms, max=float(res.max()),
+                                          nights=sorted(int(night[m]) for m in set(mem)))
         if gi % 10 == 0:
-            print(f"gamma {gi}/{len(gammas)} D={D:6.1f}  links so far {len(links)}  {time.time() - t0:.0f}s",
-                  flush=True)
+            print(f"gamma {gi}/{len(gammas)} D={D:6.1f}  pairs {n_pairs_tot}  links so far {len(links)}  "
+                  f"{time.time() - t0:.0f}s", flush=True)
     # collapse links that are subsets of others
     keys = sorted(links, key=len, reverse=True)
     final = []

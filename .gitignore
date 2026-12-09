@@ -2,3 +2,4 @@ __pycache__/
 *.pyc
 asteroid-discovery/pipeline/work
 tno-discovery/pipeline/work
+euclid-ees/pipeline/work

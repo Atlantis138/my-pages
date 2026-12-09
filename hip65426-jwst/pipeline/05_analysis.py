@@ -28,7 +28,7 @@ import numpy as np
 from scipy.optimize import minimize
 from scipy import stats
 from scipy.ndimage import fourier_shift
-from common import ALIGN, SUB, S2, WORK, PAPER, NIRCAM_FILTERS, quiet
+from common import ALIGN, SUB, S2, WORK, PAPER, NIRCAM_FILTERS, quiet, load_opd
 from photometry import filter_info, calibration_change
 import importlib
 
@@ -51,7 +51,7 @@ def _nircam(filt, mask='MASK335R'):
     nc = stpsf.NIRCam()
     nc.filter, nc.image_mask, nc.pupil_mask = filt, mask, 'MASKRND'
     nc.set_position_from_aperture_name('NRCA5_MASK335R')
-    nc.load_wss_opd_by_date('2022-07-29T23:00:00', choice='before', plot=False)
+    load_opd(nc, '2022-07-29T23:00:00')
     return nc
 
 

@@ -30,6 +30,20 @@ PAPER = {
 }
 
 
+def load_opd(inst, date, tries=6):
+    """inst.load_wss_opd_by_date(date) with retries: the MAST query behind it sometimes
+    drops the connection."""
+    import time
+    for k in range(tries):
+        try:
+            return inst.load_wss_opd_by_date(date, choice='before', plot=False)
+        except Exception as e:          # network errors from requests / astroquery
+            if k == tries - 1:
+                raise
+            print(f'  OPD query failed ({type(e).__name__}), retry {k + 1}')
+            time.sleep(10 * (k + 1))
+
+
 def quiet():
     for name in ('stpipe', 'jwst', 'stcal', 'CRDS', 'crds', 'stpsf', 'poppy', 'webbpsf'):
         logging.getLogger(name).setLevel(logging.WARNING)

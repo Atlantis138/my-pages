@@ -17,7 +17,7 @@ Then the same KLIP code, planet model fit (stpsf FQPM PSF) and SNR as NIRCam.
 import sys, json, glob
 import numpy as np
 from scipy.ndimage import shift as spline_shift
-from common import S1, S2, ALIGN, SUB, WORK, PAPER, header_table, quiet
+from common import S1, S2, ALIGN, SUB, WORK, PAPER, header_table, quiet, load_opd
 from photometry import filter_info
 import importlib
 
@@ -119,7 +119,7 @@ class MiriPlanetModel(ana.PlanetModel):
         mi = stpsf.MIRI()
         mi.filter, mi.image_mask, mi.pupil_mask = filt, mask, 'MASKFQPM'
         mi.set_position_from_aperture_name({'F1140C': 'MIRIM_MASK1140', 'F1550C': 'MIRIM_MASK1550'}[filt])
-        mi.load_wss_opd_by_date('2022-07-17T18:00:00', choice='before', plot=False)
+        load_opd(mi, '2022-07-17T18:00:00')
         # unocculted (Lyot stop only) throughput for normalisation, as for NIRCam
         mi2 = stpsf.MIRI()
         mi2.filter, mi2.image_mask, mi2.pupil_mask = filt, None, 'MASKFQPM'

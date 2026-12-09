@@ -21,7 +21,7 @@ import sys, glob, json
 import numpy as np
 from scipy.ndimage import fourier_shift, gaussian_filter, shift as spline_shift
 from scipy.optimize import least_squares
-from common import S2, ALIGN, WORK, NIRCAM_FILTERS, quiet
+from common import S2, ALIGN, WORK, NIRCAM_FILTERS, quiet, load_opd
 
 HALF = 80                      # cut-out half size -> 161 x 161
 MASK_CENTRE = (149.9, 174.4)   # MASK335R centre (F335M), only a starting guess
@@ -61,7 +61,7 @@ def star_model(filt, size):
     nc.image_mask = 'MASK335R'
     nc.pupil_mask = 'MASKRND'
     nc.set_position_from_aperture_name('NRCA5_MASK335R')
-    nc.load_wss_opd_by_date('2022-07-29T23:00:00', choice='before', plot=False)
+    load_opd(nc, '2022-07-29T23:00:00')
     psf = nc.calc_psf(fov_pixels=size, oversample=4, nlambda=9)
     img = psf['DET_SAMP'].data.astype(np.float64)
     np.save(cache, img)

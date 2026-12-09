@@ -52,3 +52,6 @@ The full pipeline takes several hours on an 8-core machine. Most of the time goe
 - **Row-wise 1/f noise.** The paper's pseudo-reference-pixel row correction made the stripes worse in our data. We use the official pipeline's `clean_flicker_noise` instead.
 - **Static outliers.** These must also be isolated (the 8 neighbours are not bright as well), otherwise the planet's own peak pixels get "cleaned" away.
 - **Planet model and fit.** The paper uses a pyKLIP forward model with MCMC. We use the stpsf model with a negative-planet fit and Nelder–Mead.
+- 光度定标：日冕仪的 PHOTMJSR 系数 2022 年以来更新过（NIRCam −4% 到 +21%，MIRI 约 +60%）。主结果用当前参考文件（CRDS `jwst_1584`）；`05_analysis.photcal()` 另外把结果换算到论文用的 `jwst_1041`，并在流量密度上与论文比较，以消除织女星零点约定的差别。`python 05_analysis.py --recal [滤光片…]` 只重做这一步。
+- F250M 的数据在配准时做了高斯平滑（σ=1.3 像素），行星模型同样平滑，否则流量会低估约一半。
+- MIRI 的行星模型在拟合位置上重建（四象限掩模的衰减随位置变化很大）；拟合先在初始位置只拟合流量，再把位置限制在 2 像素以内，避免在宽 PSF、强自减的 F1550C 中跑到恒星残余上。

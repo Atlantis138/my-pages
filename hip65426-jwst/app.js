@@ -810,7 +810,7 @@ function waves() {
     const box = $("#miri-glow"), p = h("div", { class: "panel" }, box), g = h("div", { class: "three" }, p);
     const o = { stretch: "asinh", qlo: 0.01, q: 0.999 };
     const b = A("miri_before"), lim = limits(b, o);
-    for (const [k, t, oo] of [["miri_before", "F1140C 一次积分（定标后）", { ...o, lo: lim[0], hi: lim[1] }], ["miri_bg", "空天区背景（中值）", { ...o, lo: lim[0], hi: lim[1] }], ["miri_after", "相减之后（色标放大）", { stretch: "asinh", qlo: 0.01, q: 0.999 }]]) {
+    for (const [k, t, oo] of [["miri_before", "F1140C 一次积分（定标后）", { ...o, lo: lim[0], hi: lim[1] }], ["miri_bg", "空天区背景（中值）", { ...o, lo: lim[0], hi: lim[1] }], ["miri_after", "相减之后（色标放大，正负对称）", { cmap: "div", sym: true, stretch: "asinh", q: 0.998 }]]) {
       const d = h("div", {}, g), bx = h("div", { class: "fig" }, d); fig(bx, t).draw(A(k), oo);
     }
     h("p", { class: "cap" }, p, "MIRI 日冕仪的整个子阵列。左：横贯中央的亮带就是“荧光棒”杂散光，沿四象限掩模的水平分界线分布，比恒星残余亮得多。中：1.5′ 外一块空天区用完全相同的设置拍的背景。右：相减以后，被四象限掩模压暗的恒星残余（中央的四瓣结构）才显露出来。");
@@ -890,6 +890,10 @@ function diffs() {
     `<b>恒星亮度不是独立测量的</b>：恒星被挡住，对比度要靠恒星在各波段的模型亮度。这里直接用了论文的恒星模型星等 m★，所以“Δ”的比较检验的是行星流量，不是恒星模型。`,
     `<b>织女星零点</b>：这里用 CALSPEC 织女星光谱与 stpsf 的滤光片曲线算零点；论文表中 m<sub>b</sub> 与流量的换算隐含的零点比这里高 2–6%（带内加权约定不同）。为了不把这个约定差混进来，和论文的亮度比较是在流量密度 F<sub>λ</sub> 上做的。`,
     `<b>位置角</b>：本页各波段的位置角比论文平均${mean(dp) < 0 ? "小" : "大"} ${fmt(Math.abs(mean(dp)), 1)}°，${dp.every(v => v < 0) || dp.every(v => v > 0) ? "方向一致" : "有正有负"}，大多在误差之内。所有波段共用管线 WCS 给出的望远镜滚转角，论文用的是 2022 年的管线版本，本页用的是 jwst 3.0。`,
+    (() => {
+      const nc = d22.filter(([n]) => !n.endsWith("C")).map(([, d]) => d);
+      return nc.length ? `<b>NIRCam 整体偏亮约 ${fmt(-mean(nc), 2)} mag</b>：换算到同一套定标后，5 个 NIRCam 波段本页都比论文亮（${fmt(-Math.max(...nc), 2)}–${fmt(-Math.min(...nc), 2)} mag），方向一致，说明这是一个约 ${fmt((10 ** (-0.4 * mean(nc)) - 1) * 100, 0)}% 的系统差，而不是随机误差。最可能的来源是行星模型的归一化：本页用 stpsf 2.3（Lyot 光阑通过率约 18%），论文用 2022 年的 webbpsf_ext；两者对“挡光片与 Lyot 光阑之后还剩多少光”的建模稍有不同，就会直接变成流量差。本页没有能力独立判定哪一个更准。` : "";
+    })(),
     `<b>行星模型</b>：负行星拟合用的是 stpsf 模型，论文用的是 spaceKLIP / webbpsf_ext 的模型加 MCMC。两者都在拟合中包含了 KLIP 自减。误差这里用 12 个方位角的注入—恢复估计（NIRCam 再加 5%、MIRI 15% 的绝对定标误差，与论文相同）。`,
     `<b>1/f 噪声</b>：论文的“伪参考像元”逐行修正在这里实测会加重条纹，所以换成了官方管线后来加入的 clean_flicker_noise 步骤。这是本页与论文流程最主要的差别。`,
     `<b>一个差点没发现的错误</b>：最初的静态坏像素规则（比周围 3×3 中值高出 8 倍局部噪声就替换）在一个滚转角里把行星最亮的两个像素当成坏像素“修掉”了（48 → 28 MJy/sr）。那时测出的 F444W 亮度反而和论文几乎一模一样——是两个误差碰巧抵消。加上“孤立”条件（8 个邻居都不亮）后，行星峰值保留，ADI 的信噪比从 12 升到 27，位置角也更接近论文。`,

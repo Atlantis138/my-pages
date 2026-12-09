@@ -4,6 +4,7 @@
 
 | 作品 | 文件夹 |
 |---|---|
+| 复现一次小行星发现（ZTF 图像 → 轨道 → 证认） | `asteroid-discovery/` |
 | 盖亚 DR4 专题（三维银河、赫罗图） | `gaia-dr4/` |
 | 环乡（环世界小镇的后山） | `ring-hometown/` |
 | 相机参数实验室 | `camera-lab/` |

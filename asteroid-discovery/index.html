@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>复现一次小行星发现</title>
+<meta name="description" content="用 ZTF 公开图像和 Gaia 星表，从原始曝光出发，盲测重走一次主带小行星的发现、跟踪、定轨与证认。">
+<style>
+:root{
+  --bg:#070b14;--card:#0e1420;--card2:#121a28;--ink:#e8ecf2;--muted:#9aa5b5;--faint:#5d6879;--line:#1f2938;--grid:#1a2331;--axis:#3a4657;
+  --accent:#f2c46d;
+  --s1:#338ced;--s2:#e76624;--s3:#00a888;--gray:#6b7686;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.8 "PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Microsoft YaHei",system-ui,sans-serif}
+main{max-width:960px;margin:0 auto;padding:40px 18px 90px}
+a{color:var(--s1)}
+.back{font-size:14px;color:var(--muted);text-decoration:none}
+.back:hover{color:var(--accent)}
+h1{font-family:"Songti SC","STSong","Noto Serif CJK SC","Noto Serif SC",serif;font-size:clamp(30px,5.6vw,46px);margin:18px 0 2px;letter-spacing:.05em;line-height:1.3}
+.en{color:var(--muted);font-style:italic;margin:0}
+.lead{margin:18px 0 8px}
+.note{color:var(--muted);font-size:14px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:10px;margin:22px 0 10px}
+.fact{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--card)}
+.fact b{display:block;font-size:23px;color:var(--accent);line-height:1.3}
+.fact span{font-size:13px;color:var(--muted)}
+nav.toc{margin:26px 0 8px;display:flex;flex-wrap:wrap;gap:6px}
+nav.toc a{font-size:13px;color:var(--muted);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:2px 11px}
+nav.toc a:hover{color:var(--accent);border-color:var(--accent)}
+section{margin-top:54px}
+h2{font-size:24px;margin:0 0 6px;display:flex;gap:12px;align-items:baseline}
+h2 .no{font-family:"Songti SC","STSong","Noto Serif CJK SC",serif;color:var(--accent);font-size:30px;line-height:1}
+h3{font-size:17px;margin:26px 0 6px}
+p{margin:10px 0}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:16px 0}
+.cap{font-size:13.5px;color:var(--muted);margin:8px 2px 0}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+@media (max-width:760px){.two{grid-template-columns:1fr}}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{color:var(--muted);font-weight:normal}
+td:first-child,th:first-child{text-align:left}
+td.num,th.num{font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}
+code,pre{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+pre{background:#05080f;border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:12px;line-height:1.55;overflow-x:auto;color:#c9d3e0}
+.btn{background:var(--card2);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:4px 12px;font:inherit;font-size:13.5px;cursor:pointer}
+.btn:hover{border-color:var(--accent)}
+.btn[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--muted);margin:6px 2px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.legend i.ring{background:none;border:2px solid}
+svg text{fill:var(--muted);font-size:11.5px}
+#orb text{font-size:19px}
+svg .tick{font-variant-numeric:tabular-nums}
+.tip{position:fixed;pointer-events:none;background:#0b111c;border:1px solid var(--axis);border-radius:8px;padding:7px 10px;font-size:12.5px;line-height:1.55;color:var(--ink);z-index:9;max-width:280px;opacity:0;transition:opacity .1s}
+.blinkbox{position:relative;width:min(100%,520px);aspect-ratio:1;margin:0 auto;background:#000;border-radius:8px;overflow:hidden}
+.blinkbox img{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+.blinkbox svg{position:absolute;inset:0;width:100%;height:100%}
+.blinkbox .lab{position:absolute;left:10px;top:8px;font:12.5px/1.4 ui-monospace,Menlo,monospace;color:#cfd8e3;text-shadow:0 0 3px #000}
+.fieldbox{position:relative;width:100%;max-width:720px;margin:0 auto;background:#000;border-radius:8px;overflow:hidden}
+.fieldbox img{display:block;width:100%}
+.fieldbox svg{position:absolute;inset:0;width:100%;height:100%}
+.funnel{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:8px}
+.funnel div{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;position:relative}
+.funnel b{display:block;font-size:21px}
+.funnel span{font-size:12.5px;color:var(--muted)}
+.reveal{border:1px solid var(--accent);border-radius:14px;padding:18px 20px;background:linear-gradient(180deg,#141b27,#0e1420)}
+.reveal .big{font-family:"Songti SC","STSong","Noto Serif CJK SC",serif;font-size:clamp(26px,4.6vw,38px);color:var(--accent);letter-spacing:.03em;line-height:1.3}
+.hidden{display:none}
+.slider{width:100%}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;font-size:14px}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0}
+footer{margin-top:60px;font-size:12px;color:var(--faint);line-height:1.7}
+</style>
+</head>
+<body>
+<main>
+<a class="back" href="../">← My Pages</a>
+<h1>复现一次小行星发现</h1>
+<p class="en">A blind re-run of an asteroid discovery, from raw ZTF exposures to an identified orbit</p>
+<p class="lead">把自己放回 2020 年 2 月 19 日的夜里：手上只有兹威基瞬变设施（ZTF）在帕洛玛山拍下的几张 30 秒曝光，不看任何已知小行星表。能不能像巡天的发现流程那样，从像素里找出在动的点、把几个夜晚的观测连起来、算出轨道，最后再揭晓它是谁？</p>
+<p class="note">下面每一步都真实运行过：图像来自 IRSA 的 ZTF 公开档案，天体测量用 ESA Gaia DR3 星表，计算在云端容器里完成。<b>证认已知天体的查询放在最后一步才做。</b>处理脚本在仓库的 <a href="https://github.com/atlantis138/my-pages/tree/main/asteroid-discovery/pipeline">asteroid-discovery/pipeline</a> 目录，可以完整复现。</p>
+
+<div class="facts" id="facts"></div>
+
+<nav class="toc">
+  <a href="#s1">① 选天区</a><a href="#s2">② 标定</a><a href="#s3">③ 找动点</a><a href="#s4">④ 速度</a><a href="#s5">⑤ 两夜关联</a><a href="#s6">⑥ 测距</a><a href="#s7">⑦ 跟踪找回</a><a href="#s8">⑧ 轨道</a><a href="#s9">⑨ 揭晓</a><a href="#s10">⑩ 上报</a>
+</nav>
+
+<section id="s1">
+<h2><span class="no">①</span>选天区：冲日点附近，新月前后</h2>
+<p>主带小行星在<b>冲日</b>前后离地球最近、最亮，又因为地球从内侧“超车”而显得向西<b>逆行</b>，运动方向整齐划一，最容易认出来。2020 年 2 月的反日点在狮子座南部（赤经约 156°，赤纬约 +10°），2 月 23 日又恰逢新月。我在 IRSA 档案里检索这一带的 ZTF 公开曝光，挑了一块在几晚内反复被拍的区域：<b>视场 520 的第 3 号读出区</b>（CCD 1 象限 4，约 0.87°×0.87°，中心赤经 153.67°、赤纬 +8.42°，黄纬约 −2.5°）。</p>
+<p>用于“发现”的是其中 4 个夜晚（2 月 19、20、24、25 日）的 14 张曝光，每晚 3–4 张，间隔从 1 分钟到 2 小时。ZTF 的像元约 1 角秒，30 秒曝光的极限星等约 20.5。</p>
+<div class="panel scroll"><table id="frames"></table>
+<p class="cap">时间为曝光中点（UTC）。“参考星”是参与拟合的 Gaia 星数，“残差”是它们相对拟合解的均方根，“5σ 极限”是信噪比为 5 的源的典型星等（已标定到 Gaia G 星等）。</p></div>
+</section>
+
+<section id="s2">
+<h2><span class="no">②</span>天体测量与测光：每张图都对齐到 Gaia</h2>
+<p>每张图先扣除天空背景、屏蔽坏像素，再用匹配滤波找出信噪比 ≥5 的点源，以高斯加权窗口求质心。然后用 Gaia DR3 恒星（按自行推到拍摄时刻）重新拟合这张图的天球坐标解：切面投影加三阶 SIP 畸变，每张用 640–950 颗星，<b>残差只有 0.043–0.052 角秒</b>，约为像元的二十分之一。测光同样以 Gaia 为准，按太阳色（BP−RP≈0.82）换算成 G 星等，零点散布约 0.02 等。</p>
+<p class="note">小行星的定位精度主要受信噪比限制：17 等的亮目标约 0.06 角秒，19.5 等的暗目标约 0.15 角秒。</p>
+</section>
+
+<section id="s3">
+<h2><span class="no">③</span>找出在动的点</h2>
+<p>14 张图里一共检测到 <b id="n-det"></b> 个源。绝大多数是恒星和星系，它们在每张图的同一位置出现。规则很简单：<b>与 Gaia 恒星重合的，或在别的夜晚同一位置（2 角秒内）也出现过的，都是静止源</b>，剔除。再去掉宇宙线（比星像尖锐得多）、坏像素旁和饱和星旁的检测，剩下 <b id="n-orph"></b> 个“孤儿”检测。</p>
+<p>然后在每一晚里找：哪几个孤儿检测能连成一条直线，且时间间隔与距离成正比（匀速）？至少要在 3 张曝光里出现，速度在每天 0.03°–3° 之间，亮度前后一致。这样得到的一组点叫一条 <b>tracklet</b>。</p>
+<div class="panel">
+  <div class="funnel" id="funnel"></div>
+</div>
+
+<h3>闪烁比对：2 月 19 日的 4 张曝光</h3>
+<p>天文学家找小行星的经典办法是“闪烁”：把同一片天区不同时刻的图像快速交替显示，恒星不动，小行星会跳动。下面是重采样到同一天球网格上的 260″×260″ 小块，北上东左，时间跨度 41 分钟。</p>
+<div class="panel">
+  <div class="blinkbox" id="blink"><span class="lab" id="blink-lab"></span></div>
+  <div class="row" style="justify-content:center;margin-top:10px">
+    <button class="btn" id="blink-play" aria-pressed="true">暂停</button>
+    <button class="btn" id="blink-mark" aria-pressed="false">标出目标</button>
+  </div>
+  <p class="cap">四帧依次为 g、g、r、r 波段（两种滤光片下背景与星的相对亮度略有不同）。中央那颗 17 等的点向右上方（西北）走了约 20 角秒；后文称它为 <b>1 号目标</b>。</p>
+</div>
+
+<h3>整块读出区上的 tracklet</h3>
+<div class="panel">
+  <div class="fieldbox" id="field"><img alt="ZTF 视场 520 第 3 号读出区，2020-02-19 g 波段" src="data/img/field.jpg"></div>
+  <div class="legend" id="field-legend"></div>
+  <p class="cap">底图为 2 月 19 日第一张曝光（3×3 合并，北上东左，宽约 52′）。线段是 4 个夜晚找到的全部 tracklet，长度已放大 6 倍便于看清方向。鼠标悬停可看速度与亮度。</p>
+</div>
+</section>
+
+<section id="s4">
+<h2><span class="no">④</span>速度图：一眼认出主带</h2>
+<p>把每条 tracklet 的速度和方向画成一个点。几乎所有点都落在“向西偏北、每天 0.2–0.3°”的一小块里，这正是冲日附近主带小行星的标志：它们离太阳 2–3.3 AU，相对地球的视运动几乎一致。只有一个点远远离群：2 月 19 日一个 19.5 等的目标以每天 1.3° 向北偏西运动，速度是同伴的五倍。</p>
+<div class="panel"><svg id="vel" viewBox="0 0 640 380" role="img" aria-label="tracklet 速度与方向"></svg>
+<div class="legend" id="vel-legend"></div>
+<p class="cap">每个点是一条 tracklet。蓝色：之后成功跨夜关联的；灰色：未能关联的（多半是对应的另一晚落在读出区外）；橙色：快速目标。</p></div>
+</section>
+
+<section id="s5">
+<h2><span class="no">⑤</span>跨夜关联：先连两晚</h2>
+<p>第一次尝试是把 4 个夜晚连在一起，结果一个都没连上。原因不难找：这些小行星每天走 0.25°，而读出区只有 0.87° 宽。19 日看到的，到 24 日早已出了这块图；24、25 日看到的是从东边进来的另一批。</p>
+<p>所以先在<b>相邻两晚</b>之间配对：两条 tracklet 自身的速度要一致，亮度相差不超过 0.8 等，把两晚连起来得到的平均速度也要与它们吻合。这里遇到一个有趣的系统偏差：每晚测得的瞬时速度，总比两晚连线的平均速度快 20–50 角秒/天，而且方向相同。这是<b>周日视差</b>：地球自转带着帕洛玛山以约 0.39 km/s 向东运动，在 1–2 AU 外的小行星上叠加出约 40 角秒/天的视运动。两晚都在差不多的时角观测，所以偏差同向。容差放宽之后，得到 <b id="n-links"></b> 个两夜天体：8 个来自 19/20 日，4 个来自 24/25 日。</p>
+<p class="note">这个“误差”反而是信息：周日视差的大小取决于距离。后面的定轨用测站的真实位置建模，亮目标仅凭两夜数据就能把距离测出来。</p>
+</section>
+
+<section id="s6">
+<h2><span class="no">⑥</span>两夜轨道：系统测距</h2>
+<p>两夜、一天的弧长，几乎无法单独确定距离：近一点、快一点，或远一点、慢一点，都能解释天上那几个点。真实巡天用<b>系统测距</b>（systematic ranging）处理：给定一系列地心距离 ρ，对每个 ρ 拟合其余 5 个参数（位置、角速度、视向速度），看拟合优度 χ² 怎样随 ρ 变化。模型里包含帕洛玛的测站位置、光行时和二体日心运动。</p>
+<div class="panel"><svg id="rng" viewBox="0 0 640 330" role="img" aria-label="Δχ² 随地心距离的变化"></svg>
+<div class="legend" id="rng-legend"></div>
+<p class="cap">Δχ² &lt; 9（虚线下方）的距离与数据相容。1 号目标的曲线是一个窄谷：距离被限定在 <b id="rho-main"></b>，对应半长轴 <b id="a-main"></b>，已经可以断定是主带内侧的小行星。较暗的目标曲线平缓，可行距离跨越好几倍。</p></div>
+</section>
+
+<section id="s7">
+<h2><span class="no">⑦</span>跟踪与找回：把弧长从 1 天拉到一个多月</h2>
+<p>有了一族可行轨道，就能预报它在别的夜晚会出现在哪里，以及预报的不确定范围。接下来按真实流程迭代：</p>
+<ol>
+<li>先预报最近的夜晚，那里的不确定范围最小；</li>
+<li>在 IRSA 检索当晚所有覆盖预报位置的 ZTF 曝光（任何视场都行），只下载预报位置周围的小块图像；</li>
+<li>小块图像同样对齐到当地的 Gaia 星，在预报范围内找一个不与恒星重合、亮度相符的源；</li>
+<li>把新位置加入，重新做最小二乘定轨；离群点剔除；预报范围缩小，再往更远的夜晚推。</li>
+</ol>
+<div class="panel"><svg id="nights" viewBox="0 0 640 150" role="img" aria-label="逐夜搜索结果"></svg>
+<div class="legend" id="nights-legend"></div>
+<p class="cap" id="nights-cap"></p></div>
+<div class="two">
+  <div class="panel"><svg id="conv" viewBox="0 0 400 300" role="img" aria-label="半长轴不确定度随弧长缩小"></svg>
+  <p class="cap">半长轴的 1σ 不确定度随弧长缩小（纵轴为对数）。两夜时用系统测距的可行范围（半宽）表示。</p></div>
+  <div class="panel"><svg id="sky" viewBox="0 0 400 300" role="img" aria-label="1 号目标在天球上的轨迹"></svg>
+  <p class="cap">1 号目标在天上的路径（赤经向左增加）。它穿过了 ZTF 的 468、469、520、521 号视场。</p></div>
+</div>
+</section>
+
+<section id="s8">
+<h2><span class="no">⑧</span>轨道</h2>
+<p>最终的轨道由 <b id="orb-n"></b> 个位置、<b id="orb-nights"></b> 个夜晚、<b id="orb-arc"></b> 天的弧长拟合，残差均方根 <b id="orb-rms"></b> 角秒。下面是黄道面俯视图，拖动滑块可以看观测期间地球与它的相对位置。</p>
+<div class="two">
+  <div class="panel"><svg id="orb" viewBox="-330 -330 660 660" role="img" aria-label="太阳系俯视图"></svg>
+    <input class="slider" type="range" id="orb-t" min="0" max="1000" value="0" aria-label="日期">
+    <p class="cap" id="orb-date"></p></div>
+  <div class="panel"><table id="elems"></table>
+    <p class="cap">日心黄道 J2000 密切根数，±1σ 来自最小二乘协方差。H 由各次测光按 H–G 相位律（G=0.15）换算。直径按反照率 0.25（S 型）到 0.06（C 型）估计。</p></div>
+</div>
+</section>
+
+<section id="s9">
+<h2><span class="no">⑨</span>揭晓：它是谁？</h2>
+<p>到这里为止，没有用过任何已知小行星的数据。现在才去问 IMCCE 的 SkyBoT 服务：2020 年 2 月 19 日 06:57 UTC，从帕洛玛山看，这个位置附近有哪些已知小天体？再从 JPL 取它的正式轨道，比较两者。</p>
+<div class="reveal" id="reveal"></div>
+<div class="two">
+  <div class="panel"><svg id="oc" viewBox="0 0 400 330" role="img" aria-label="我们的位置减 JPL 星历"></svg>
+  <p class="cap">每个点是我们测得的位置减去 JPL Horizons 在同一时刻的星历（O−C）。这检验的是我们自己的天体测量，而不是轨道拟合。</p></div>
+  <div class="panel"><table id="cmp"></table>
+  <p class="cap">JPL 一栏取自 Horizons 在我们拟合历元的密切根数，它基于多年、数千次观测。Δ/σ 表示差值相当于我们几倍的 1σ。</p></div>
+</div>
+<h3>全部 12 个天体</h3>
+<div class="panel scroll"><table id="all"></table>
+<p class="cap">“我们的轨道”一列来自本次跟踪后的拟合，弧长不同，精度也不同。</p></div>
+<p id="others-note"></p>
+</section>
+
+<section id="s10">
+<h2><span class="no">⑩</span>如果它是新天体：上报</h2>
+<p>假如 SkyBoT 一无所获，下一步就是把观测按 ADES 格式提交给国际天文学联合会小行星中心（MPC）。MPC 会再做一次比对；对不上已知天体、且至少有两晚观测时，就会给一个临时编号（例如 2020 DX₁），并把它放进待确认页面请全球观测者跟踪。轨道足够好、跨越多次冲日后，才会获得永久编号，发现者此时才有权提名。</p>
+<p>下面是按 ADES PSV 格式写出的 1 号目标发现观测，<b>只用于演示，没有也不会提交</b>：它是已知天体，而且这些图像属于 ZTF。用别人的巡天数据测量时，观测站代码是巡天自己的（这里是 I41），发现权的归属也要遵守 MPC 的规则。</p>
+<pre id="ades"></pre>
+</section>
+
+<section>
+<h2>方法与数据</h2>
+<p class="note">处理流程（Python：astropy、photutils、scipy，轨道部分自己实现）：</p>
+<ul class="note">
+<li><code>01_extract.py</code> 背景、检测、窗口质心、孔径测光；以 Gaia DR3 重拟合 TAN-SIP 坐标解，测光零点与色项</li>
+<li><code>02_tracklets.py</code> 剔除静止源，夜内配对成 tracklet</li>
+<li><code>03_link.py</code> 跨夜关联（考虑周日视差）</li>
+<li><code>04_ranging.py</code> 系统测距得到两夜的可行轨道族</li>
+<li><code>05_followup.py</code> 预报、检索、下载小块图像、找回、最小二乘定轨，迭代外推</li>
+<li><code>06_identify.py</code> 最后一步：SkyBoT 证认，JPL SBDB 与 Horizons 对比</li>
+<li><code>07_images.py</code>、<code>08_export.py</code> 生成本页的图像与数据</li>
+</ul>
+<p class="note">简化之处：轨道只考虑太阳引力（几周弧长内行星摄动对位置的影响约 0.01 角秒量级）；没有做星表偏差与时间相关的误差加权；跨夜关联用的是相邻两晚配对，而非 HelioLinC、THOR 那样的全局搜索。</p>
+</section>
+
+<footer>
+数据：Zwicky Transient Facility（ZTF）公开数据，经 NASA/IPAC 红外科学档案（IRSA）获取，ZTF 由美国国家科学基金会与 ZTF 合作机构支持；ESA Gaia DR3（Gaia 合作组织，DPAC）；IMCCE SkyBoT；NASA/JPL 小天体数据库与 Horizons 系统。<br>
+制作：2026 年 12 月。
+</footer>
+</main>
+<div class="tip" id="tip"></div>
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs = {}, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C = { s1: css("--s1"), s2: css("--s2"), s3: css("--s3"), gray: css("--gray"), grid: css("--grid"), axis: css("--axis"), muted: css("--muted"), ink: css("--ink"), accent: css("--accent"), card: css("--card") };
+const sig2 = x => x == null || isNaN(x) ? "—" : (x === 0 ? "0" : Number(x).toPrecision(2).replace(/e([+-])(\d+)/, (m, s, e) => "×10" + (s === "-" ? "⁻" : "") + [...e].map(c => "⁰¹²³⁴⁵⁶⁷⁸⁹"[c]).join("")));
+const fmt = (x, d = 0) => x == null || isNaN(x) ? "—" : Number(x).toLocaleString("zh-CN", { minimumFractionDigits: d, maximumFractionDigits: d });
+
+// ---------- tooltip
+const tip = $("#tip");
+function showTip(ev, html) { tip.innerHTML = html; tip.style.opacity = 1; moveTip(ev); }
+function moveTip(ev) {
+  const x = ev.clientX + 14, y = ev.clientY + 14;
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.min(x, innerWidth - w - 8) + "px";
+  tip.style.top = (y + h > innerHeight - 8 ? ev.clientY - h - 10 : y) + "px";
+}
+function hideTip() { tip.style.opacity = 0; }
+function hover(node, html) {
+  node.addEventListener("mouseenter", e => showTip(e, typeof html === "function" ? html() : html));
+  node.addEventListener("mousemove", moveTip);
+  node.addEventListener("mouseleave", hideTip);
+  node.setAttribute("tabindex", "0");
+  node.addEventListener("focus", () => { const r = node.getBoundingClientRect(); showTip({ clientX: r.right, clientY: r.top }, typeof html === "function" ? html() : html); });
+  node.addEventListener("blur", hideTip);
+}
+
+// ---------- tiny chart frame
+function frame(svg, { x0, x1, y0, y1, W, H, m = { l: 52, r: 14, t: 14, b: 40 }, xlog = false, ylog = false, xt, yt, xlabel, ylabel }) {
+  const sx = v => { const a = xlog ? Math.log10(v) : v, lo = xlog ? Math.log10(x0) : x0, hi = xlog ? Math.log10(x1) : x1; return m.l + (a - lo) / (hi - lo) * (W - m.l - m.r); };
+  const sy = v => { const a = ylog ? Math.log10(v) : v, lo = ylog ? Math.log10(y0) : y0, hi = ylog ? Math.log10(y1) : y1; return H - m.b - (a - lo) / (hi - lo) * (H - m.t - m.b); };
+  const g = el("g", {}, svg);
+  (yt || []).forEach(v => {
+    el("line", { x1: m.l, x2: W - m.r, y1: sy(v), y2: sy(v), stroke: C.grid, "stroke-width": 1 }, g);
+    const t = el("text", { x: m.l - 6, y: sy(v) + 4, "text-anchor": "end", class: "tick" }, g); t.textContent = typeof yt.f === "function" ? yt.f(v) : v;
+  });
+  (xt || []).forEach(v => {
+    const t = el("text", { x: sx(v), y: H - m.b + 16, "text-anchor": "middle", class: "tick" }, g); t.textContent = typeof xt.f === "function" ? xt.f(v) : v;
+  });
+  el("line", { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, stroke: C.axis, "stroke-width": 1 }, g);
+  if (xlabel) { const t = el("text", { x: (m.l + W - m.r) / 2, y: H - 6, "text-anchor": "middle" }, g); t.textContent = xlabel; }
+  if (ylabel) { const t = el("text", { x: 12, y: (m.t + H - m.b) / 2, "text-anchor": "middle", transform: `rotate(-90 12 ${(m.t + H - m.b) / 2})` }, g); t.textContent = ylabel; }
+  return { sx, sy, g };
+}
+function legend(node, items) {
+  node.innerHTML = items.map(([c, t, ring]) => `<span><i class="${ring ? "ring" : ""}" style="${ring ? "border-color" : "background"}:${c}"></i>${t}</span>`).join("");
+}
+
+// ---------- Kepler helpers (ecliptic J2000)
+const DEG = Math.PI / 180, K = 0.01720209895;
+function keplerXYZ(a, e, i, Om, w, M) {
+  let E = M; for (let k = 0; k < 30; k++) E -= (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E));
+  const xv = a * (Math.cos(E) - e), yv = a * Math.sqrt(1 - e * e) * Math.sin(E);
+  const cO = Math.cos(Om), sO = Math.sin(Om), ci = Math.cos(i), si = Math.sin(i), cw = Math.cos(w), sw = Math.sin(w);
+  return [(cO * cw - sO * sw * ci) * xv + (-cO * sw - sO * cw * ci) * yv,
+          (sO * cw + cO * sw * ci) * xv + (-sO * sw + cO * cw * ci) * yv,
+          (sw * si) * xv + (cw * si) * yv];
+}
+// planets: J2000 mean elements (a, e, i, L, varpi, Omega) and mean motion deg/century (Standish)
+const PLANETS = [
+  ["水星", 0.38709927, 0.20563593, 7.00497902, 252.25032350, 77.45779628, 48.33076593, 149472.67411175],
+  ["金星", 0.72333566, 0.00677672, 3.39467605, 181.97909950, 131.60246718, 76.67984255, 58517.81538729],
+  ["地球", 1.00000261, 0.01671123, -0.00001531, 100.46457166, 102.93768193, 0.0, 35999.37244981],
+  ["火星", 1.52371034, 0.09339410, 1.84969142, -4.55343205, -23.94362959, 49.55953891, 19140.30268499],
+  ["木星", 5.20288700, 0.04838624, 1.30439695, 34.39644051, 14.72847983, 100.47390909, 3034.74612775],
+];
+function planetXYZ(p, jd) {
+  const T = (jd - 2451545.0) / 36525;
+  const [, a, e, i, L0, varpi, Om, n] = p;
+  const L = L0 + n * T, w = varpi - Om, M = ((L - varpi) % 360 + 540) % 360 - 180;
+  return keplerXYZ(a, e, i * DEG, Om * DEG, w * DEG, M * DEG);
+}
+function jdToDate(jd) { return new Date((jd - 2440587.5) * 86400000); }
+function isoDay(jd) { return jdToDate(jd).toISOString().slice(0, 10); }
+
+// ---------- render
+fetch("data/discovery.json").then(r => r.json()).then(D => {
+  const main = D.objects[0];
+  const ident = main.ident;
+
+  // facts
+  $("#facts").innerHTML = [
+    [fmt(D.frames.length), "张 30 秒 ZTF 曝光用于发现"],
+    [fmt(D.funnel.detections), "个检测到的源"],
+    [fmt(D.funnel.tracklets), "条夜内 tracklet"],
+    [fmt(D.funnel.links), "个两夜天体"],
+    [fmt(main.arc, 0) + " 天", "1 号目标跟踪后的弧长"],
+    ["0.05″", "对 Gaia 的天体测量残差"],
+  ].map(([b, s]) => `<div class="fact"><b>${b}</b><span>${s}</span></div>`).join("");
+
+  // frames table
+  $("#frames").innerHTML = `<tr><th>曝光中点（UTC）</th><th>滤光片</th><th class="num">视宁度</th><th class="num">源数</th><th class="num">参考星</th><th class="num">残差</th><th class="num">5σ 极限</th></tr>` +
+    D.frames.map(f => `<tr><td class="num">${f.t.replace("T", " ")}</td><td>${f.filt}</td><td class="num">${fmt(f.seeing, 2)}″</td><td class="num">${fmt(f.n_src)}</td><td class="num">${fmt(f.n_ref)}</td><td class="num">${fmt(f.rms, 3)}″</td><td class="num">${fmt(f.lim5, 2)}</td></tr>`).join("");
+
+  // funnel
+  $("#n-det").textContent = fmt(D.funnel.detections);
+  $("#n-orph").textContent = fmt(D.funnel.orphans);
+  $("#n-links").textContent = fmt(D.funnel.links);
+  $("#funnel").innerHTML = [
+    [D.funnel.detections, "14 张图中的全部检测"],
+    [D.funnel.orphans, "非静止、质量合格的孤儿检测"],
+    [D.funnel.tracklet_dets, `其中连成直线的检测`],
+    [D.funnel.tracklets, "条夜内 tracklet"],
+    [D.funnel.links, "个跨两夜的天体"],
+  ].map(([n, t], k) => `<div><b>${fmt(n)}</b><span>${t}</span></div>`).join("");
+
+  // blink
+  const bb = $("#blink"), bimgs = D.blink.frames.map((f, k) => { const im = new Image(); im.src = f.file; im.alt = `闪烁第 ${k + 1} 帧 ${f.t} UTC`; im.style.opacity = k ? 0 : 1; bb.insertBefore(im, bb.firstChild); return im; });
+  const bsvg = el("svg", { viewBox: `0 0 ${D.blink.size} ${D.blink.size}` }, bb);
+  const ring = el("circle", { r: 9, fill: "none", stroke: C.accent, "stroke-width": 1.5, opacity: 0 }, bsvg);
+  const trail = el("polyline", { points: D.blink.target.filter(Boolean).map(p => p.join(",")).join(" "), fill: "none", stroke: C.accent, "stroke-width": 1, opacity: 0, "stroke-opacity": .55 }, bsvg);
+  let bk = 0, playing = true, marked = false;
+  function bshow() {
+    bimgs.forEach((im, k) => im.style.opacity = k === bk ? 1 : 0);
+    const f = D.blink.frames[bk], p = D.blink.target[bk];
+    $("#blink-lab").textContent = `2020-02-19 ${f.t} UTC · ${f.filt} 波段 · ${bk + 1}/4`;
+    if (p) { ring.setAttribute("cx", p[0]); ring.setAttribute("cy", p[1]); }
+    ring.setAttribute("opacity", marked ? 1 : 0); trail.setAttribute("opacity", marked ? 1 : 0);
+  }
+  bshow();
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let btimer = null;
+  function setPlay(v) { playing = v; $("#blink-play").textContent = v ? "暂停" : "播放"; $("#blink-play").setAttribute("aria-pressed", v); clearInterval(btimer); if (v) btimer = setInterval(() => { bk = (bk + 1) % 4; bshow(); }, 650); }
+  setPlay(!reduce);
+  $("#blink-play").onclick = () => setPlay(!playing);
+  $("#blink-mark").onclick = () => { marked = !marked; $("#blink-mark").setAttribute("aria-pressed", marked); bshow(); };
+
+  // field overlay
+  const fb = $("#field"), fs = el("svg", { viewBox: `0 0 ${D.field.w} ${D.field.h}` }, fb);
+  const colOf = t => t.rate > 0.8 ? C.s2 : (t.obj != null ? C.s1 : C.gray);
+  D.field.tracklets.forEach(t => {
+    const p = t.pts, a = p[0], b = p[p.length - 1], cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2;
+    const k = 6, x1 = cx + (a[0] - cx) * k, y1 = cy + (a[1] - cy) * k, x2 = cx + (b[0] - cx) * k, y2 = cy + (b[1] - cy) * k;
+    const g = el("g", {}, fs);
+    el("line", { x1, y1, x2, y2, stroke: colOf(t), "stroke-width": 3, "stroke-linecap": "round" }, g);
+    el("circle", { cx: x2, cy: y2, r: 4.5, fill: colOf(t) }, g);
+    el("circle", { cx, cy, r: 16, fill: "transparent" }, g);
+    hover(g, `<b>${t.night}</b> · ${t.n} 次检测<br>速度 ${fmt(t.rate, 3)}°/天，方向 ${fmt(t.pa, 0)}°（北起向东量）<br>平均 ${fmt(t.mag, 1)} 等${t.obj != null ? `<br>关联为 ${t.obj + 1} 号目标` : ""}`);
+  });
+  legend($("#field-legend"), [[C.s1, "跨夜关联成功"], [C.gray, "未关联"], [C.s2, "快速目标"]]);
+
+  // velocity: rate (log) vs direction
+  (() => {
+    const svg = $("#vel"), W = 640, H = 380;
+    const f = frame(svg, { x0: 0.15, x1: 2, y0: 260, y1: 360, W, H, xlog: true, xt: Object.assign([0.15, 0.2, 0.3, 0.5, 1, 2], { f: v => v }), yt: Object.assign([270, 300, 330, 360], { f: v => v + "°" }), xlabel: "速度（°/天，对数）", ylabel: "运动方向（位置角，北起向东）" });
+    D.field.tracklets.forEach(t => {
+      const c = colOf(t), g = el("g", {}, svg);
+      el("circle", { cx: f.sx(t.rate), cy: f.sy(t.pa), r: 5, fill: c, stroke: C.card, "stroke-width": 2 }, g);
+      el("circle", { cx: f.sx(t.rate), cy: f.sy(t.pa), r: 12, fill: "transparent" }, g);
+      hover(g, `<b>${t.night}</b> · ${t.n} 次检测<br>${fmt(t.rate, 3)}°/天，方向 ${fmt(t.pa, 0)}°<br>${fmt(t.mag, 1)} 等${t.obj != null ? `<br>关联为 ${t.obj + 1} 号目标` : ""}`);
+    });
+    const lab = (x, y, s, a = "start") => { const t = el("text", { x, y, "text-anchor": a }, svg); t.textContent = s; };
+    [[270, "正西"], [360, "正北"]].forEach(([v, s]) => lab(W - 18, f.sy(v) - 5, s, "end"));
+    lab(f.sx(0.33), f.sy(318), "主带：西偏北，0.2–0.3°/天");
+    const fast = D.field.tracklets.find(t => t.rate > 0.8);
+    if (fast) lab(f.sx(fast.rate) - 10, f.sy(fast.pa) + 18, "快速目标", "end");
+    legend($("#vel-legend"), [[C.s1, "跨夜关联成功"], [C.gray, "未关联"], [C.s2, "快速目标"]]);
+  })();
+
+  // ranging
+  (() => {
+    const svg = $("#rng"), W = 640, H = 330;
+    const f = frame(svg, { x0: 0.25, x1: 8, y0: 0, y1: 30, W, H, xlog: true, xt: Object.assign([0.25, 0.5, 1, 2, 4, 8], { f: v => v }), yt: [0, 10, 20, 30], xlabel: "假设的地心距离 ρ（AU，对数）", ylabel: "Δχ²" });
+    el("line", { x1: f.sx(0.25), x2: f.sx(8), y1: f.sy(9), y2: f.sy(9), stroke: C.muted, "stroke-width": 1, "stroke-dasharray": "4 4", opacity: .6 }, svg);
+    const cp = el("clipPath", { id: "rngclip" }, svg); el("rect", { x: 52, y: 14, width: W - 66, height: H - 54 }, cp);
+    const order = D.objects.slice().sort((a, b) => (a.id === 0) - (b.id === 0));
+    order.forEach(o => {
+      const r = o.ranging, pts = [];
+      r.rho.forEach((x, k) => pts.push(`${f.sx(x)},${f.sy(r.dchi2[k])}`));
+      const main0 = o.id === 0;
+      const pl = el("polyline", { "clip-path": "url(#rngclip)", points: pts.join(" "), fill: "none", stroke: main0 ? C.s1 : C.gray, "stroke-width": main0 ? 2.5 : 1.2, opacity: main0 ? 1 : .7 }, svg);
+      const hit = el("polyline", { "clip-path": "url(#rngclip)", points: pts.join(" "), fill: "none", stroke: "transparent", "stroke-width": 10 }, svg);
+      const ok = r.rho.filter((x, k) => r.ok[k]);
+      hover(hit, `<b>${o.id + 1} 号目标</b>（${fmt(o.mag, 1)} 等）<br>可行距离 ${fmt(Math.min(...ok), 2)}–${fmt(Math.max(...ok), 2)} AU`);
+    });
+    const r0 = main.ranging, ok = r0.rho.filter((x, k) => r0.ok[k]), aok = r0.a.filter((x, k) => r0.ok[k]);
+    $("#rho-main").textContent = `${fmt(Math.min(...ok), 2)}–${fmt(Math.max(...ok), 2)} AU`;
+    $("#a-main").textContent = `${fmt(Math.min(...aok), 2)}–${fmt(Math.max(...aok), 2)} AU`;
+    const t = el("text", { x: f.sx(8) - 4, y: f.sy(9) - 5, "text-anchor": "end" }, svg); t.textContent = "Δχ² = 9";
+    legend($("#rng-legend"), [[C.s1, "1 号目标"], [C.gray, "其他 11 个目标"]]);
+  })();
+
+  // nights strip
+  (() => {
+    const svg = $("#nights"), W = 640, H = 150, m = { l: 14, r: 14 };
+    const N = D.main.nights;
+    const t0 = Date.parse(D.main.night_span[0]), t1 = Date.parse(D.main.night_span[1]);
+    const days = (t1 - t0) / 864e5;
+    const sx = d => m.l + (Date.parse(d) - t0) / 864e5 / days * (W - m.l - m.r);
+    const col = { discovery: [C.s1, false], found: [C.s3, false], edge: [C.gray, true], missed: [C.s2, true] };
+    const names = { discovery: "发现", found: "找回", edge: "落在芯片外或边缘", missed: "未检出" };
+    el("line", { x1: m.l, x2: W - m.r, y1: 110, y2: 110, stroke: C.axis }, svg);
+    for (let d = 0; d <= days; d++) {
+      const dt = new Date(t0 + d * 864e5).toISOString().slice(0, 10);
+      if (new Date(t0 + d * 864e5).getUTCDate() % 5 === 0) { const t = el("text", { x: sx(dt), y: 128, "text-anchor": "middle", class: "tick" }, svg); t.textContent = dt.slice(5).replace("-", "/"); el("line", { x1: sx(dt), x2: sx(dt), y1: 106, y2: 110, stroke: C.axis }, svg); }
+    }
+    let nf = 0, nm = 0;
+    N.forEach(n => {
+      n.exps.forEach((e, k) => {
+        const [c, ring] = col[e.s];
+        const cy = 96 - k * 13;
+        const g = el("g", {}, svg);
+        el("circle", { cx: sx(n.date), cy, r: 5, fill: ring ? "none" : c, stroke: ring ? c : C.card, "stroke-width": 2 }, g);
+        el("rect", { x: sx(n.date) - 7, y: cy - 7, width: 14, height: 14, fill: "transparent" }, g);
+        hover(g, `<b>${n.date} ${e.t} UTC</b> · ${e.filt} 波段<br>${names[e.s]}`);
+        if (e.s === "found") nf++; if (e.s === "missed") nm++;
+      });
+    });
+    legend($("#nights-legend"), [[C.s1, "发现（19、20 日）"], [C.s3, "找回"], [C.gray, "落在芯片外或边缘", 1], [C.s2, "未检出", 1]]);
+    $("#nights-cap").textContent = `1 号目标逐夜搜索的结果，每个点是一张覆盖预报位置的曝光。共找回 ${nf} 次；${nm} 次未检出，多为视宁度差或与其他源重叠。`;
+  })();
+
+  // convergence
+  (() => {
+    const svg = $("#conv"), W = 400, H = 300;
+    const S = D.main.steps.map(s => ({ arc: s.arc, sig: s.method === "ranging" ? (s.a_hi - s.a_lo) / 2 : s.sa, s }));
+    const f = frame(svg, { x0: 0, x1: Math.ceil(Math.max(...S.map(s => s.arc)) / 10) * 10, y0: 1e-4, y1: 0.1, W, H, ylog: true, m: { l: 56, r: 12, t: 12, b: 40 },
+      xt: [0, 10, 20, 30, 40], yt: Object.assign([1e-4, 1e-3, 1e-2, 0.1], { f: v => v >= 0.01 ? v : v.toExponential(0) }), xlabel: "弧长（天）", ylabel: "σ(a)（AU）" });
+    el("polyline", { points: S.map(s => `${f.sx(s.arc)},${f.sy(Math.max(s.sig, 1e-4))}`).join(" "), fill: "none", stroke: C.s1, "stroke-width": 2 }, svg);
+    S.forEach(s => {
+      const g = el("g", {}, svg);
+      el("circle", { cx: f.sx(s.arc), cy: f.sy(Math.max(s.sig, 1e-4)), r: 4.5, fill: C.s1, stroke: C.card, "stroke-width": 2 }, g);
+      el("circle", { cx: f.sx(s.arc), cy: f.sy(Math.max(s.sig, 1e-4)), r: 12, fill: "transparent" }, g);
+      hover(g, `${s.s.nights} 晚，${s.s.n} 个位置，弧长 ${fmt(s.arc, 1)} 天<br>a = ${fmt(s.s.a, 4)} ± ${fmt(s.sig, 4)} AU${s.s.method === "ranging" ? "（系统测距范围）" : ""}`);
+    });
+  })();
+
+  // sky track
+  (() => {
+    const svg = $("#sky"), W = 400, H = 300;
+    const tr = D.main.track, ob = D.main.obs;
+    const ras = tr.map(p => p[0]), decs = tr.map(p => p[1]);
+    const r0 = Math.max(...ras) + 0.3, r1 = Math.min(...ras) - 0.3, d0 = Math.min(...decs) - 0.4, d1 = Math.max(...decs) + 0.4;
+    const xt = []; for (let v = Math.ceil(r1); v <= Math.floor(r0); v++) xt.push(v);
+    const yt = []; for (let v = Math.ceil(d0); v <= Math.floor(d1); v++) yt.push(v);
+    const f = frame(svg, { x0: r0, x1: r1, y0: d0, y1: d1, W, H, m: { l: 44, r: 12, t: 12, b: 40 }, xt: Object.assign(xt, { f: v => v + "°" }), yt: Object.assign(yt, { f: v => "+" + v + "°" }), xlabel: "赤经", ylabel: "赤纬" });
+    el("polyline", { points: tr.map(p => `${f.sx(p[0])},${f.sy(p[1])}`).join(" "), fill: "none", stroke: C.gray, "stroke-width": 1.5 }, svg);
+    ob.forEach(o => {
+      const g = el("g", {}, svg), c = o.stage === "discovery" ? C.s1 : C.s3;
+      el("circle", { cx: f.sx(o.ra), cy: f.sy(o.dec), r: 4.5, fill: c, stroke: C.card, "stroke-width": 2 }, g);
+      el("circle", { cx: f.sx(o.ra), cy: f.sy(o.dec), r: 10, fill: "transparent" }, g);
+      hover(g, `<b>${o.t.replace("T", " ")} UTC</b><br>视场 ${o.field} · ${o.filt} 波段 · ${fmt(o.mag, 2)} 等${o.off ? `<br>与预报相差 ${fmt(Math.hypot(...o.off), 2)}″（预报范围 ${fmt(o.spread, 1)}″）` : "<br>发现观测"}`);
+    });
+    const first = ob.reduce((a, b) => a.jd < b.jd ? a : b), last = ob.reduce((a, b) => a.jd > b.jd ? a : b);
+    const lab = (o, s, dy) => { const t = el("text", { x: f.sx(o.ra), y: f.sy(o.dec) + dy, "text-anchor": "middle" }, svg); t.textContent = s; };
+    lab(first, first.t.slice(5, 10).replace("-", "/"), 18); lab(last, last.t.slice(5, 10).replace("-", "/"), -10);
+  })();
+
+  // orbit view
+  (() => {
+    const svg = $("#orb"), S = 300 / 3.4; // px per AU, show to 3.4 AU
+    const st = main.el;
+    el("circle", { r: S * 3.3, fill: "none", stroke: C.grid, "stroke-width": S * 0.0 }, svg);
+    // main belt band 2.1–3.3 AU
+    el("circle", { r: S * 2.7, fill: "none", stroke: "#18212f", "stroke-width": S * 1.2 }, svg);
+    const tb = el("text", { x: 0, y: -S * 3.15, "text-anchor": "middle" }, svg); tb.textContent = "主带 2.1–3.3 AU";
+    el("circle", { r: 7, fill: C.accent }, svg);
+    const ys = (p) => -p[1];
+    PLANETS.slice(0, 4).forEach(p => {
+      const pts = []; for (let k = 0; k <= 180; k++) { const q = keplerXYZ(p[1], p[2], p[3] * DEG, p[6] * DEG, (p[5] - p[6]) * DEG, k / 180 * 2 * Math.PI); pts.push(`${q[0] * S},${ys(q) * S}`); }
+      el("polyline", { points: pts.join(" "), fill: "none", stroke: C.axis, "stroke-width": 1 }, svg);
+    });
+    const apts = []; for (let k = 0; k <= 360; k++) { const q = keplerXYZ(st.a, st.e, st.i * DEG, st.Omega * DEG, st.omega * DEG, k / 360 * 2 * Math.PI); apts.push(`${q[0] * S},${ys(q) * S}`); }
+    el("polyline", { points: apts.join(" "), fill: "none", stroke: C.s1, "stroke-width": 2 }, svg);
+    const tx = el("text", { x: S * 2.1, y: S * 2.6, "text-anchor": "middle" }, svg); tx.textContent = "→ 木星在 5.2 AU";
+    const marks = {};
+    const mk = (name, color, r) => { const g = el("g", {}, svg); const c = el("circle", { r, fill: color, stroke: C.card, "stroke-width": 2 }, g); const t = el("text", { x: 9, y: -8 }, g); t.textContent = name; return g; };
+    PLANETS.slice(0, 4).forEach(p => marks[p[0]] = mk(p[0], p[0] === "地球" ? C.s3 : C.muted, p[0] === "地球" ? 5 : 3.5));
+    const sight = el("line", { stroke: C.accent, "stroke-width": 1, opacity: .6 }, svg);
+    const ast = mk("1 号目标", C.s1, 5.5);
+    const jdA = Math.min(...D.main.obs.map(o => o.jd)), jdB = Math.max(...D.main.obs.map(o => o.jd));
+    const slider = $("#orb-t");
+    function upd() {
+      const jd = jdA + (jdB - jdA) * slider.value / 1000;
+      let ep = null;
+      PLANETS.slice(0, 4).forEach(p => { const q = planetXYZ(p, jd); marks[p[0]].setAttribute("transform", `translate(${q[0] * S},${ys(q) * S})`); if (p[0] === "地球") ep = q; });
+      const n = K / Math.pow(st.a, 1.5), M = st.M * DEG + n * (jd - main.epoch);
+      const q = keplerXYZ(st.a, st.e, st.i * DEG, st.Omega * DEG, st.omega * DEG, M);
+      ast.setAttribute("transform", `translate(${q[0] * S},${ys(q) * S})`);
+      sight.setAttribute("x1", ep[0] * S); sight.setAttribute("y1", ys(ep) * S); sight.setAttribute("x2", q[0] * S); sight.setAttribute("y2", ys(q) * S);
+      const r = Math.hypot(...q), dl = Math.hypot(q[0] - ep[0], q[1] - ep[1], q[2] - ep[2]);
+      $("#orb-date").textContent = `${isoDay(jd)}：日心距 ${fmt(r, 2)} AU，离地球 ${fmt(dl, 2)} AU。黄线为视线。`;
+    }
+    slider.oninput = upd; upd();
+  })();
+
+  // elements table
+  (() => {
+    const e = main.el, s = main.sig || {};
+    const Dkm = alb => 1329 / Math.sqrt(alb) * Math.pow(10, -main.H / 5);
+    const rows = [["半长轴 a", e.a, s.a, 4, "AU"], ["偏心率 e", e.e, s.e, 4, ""], ["轨道倾角 i", e.i, s.i, 3, "°"], ["升交点黄经 Ω", e.Omega, s.Omega, 2, "°"], ["近日点幅角 ω", e.omega, s.omega, 2, "°"], ["平近点角 M", e.M, s.M, 2, "°"], ["近日距 q", e.q, s.q, 3, "AU"], ["远日距 Q", e.Q, s.Q, 3, "AU"], ["周期", e.P_yr, s.P_yr, 3, "年"]];
+    $("#elems").innerHTML = `<tr><th>历元 ${main.epoch_iso}（TDB）</th><th class="num">值</th><th class="num">±1σ</th></tr>` +
+      rows.map(([n, v, sg, d, u]) => `<tr><td>${n}</td><td class="num">${fmt(v, d)} ${u}</td><td class="num">${sig2(sg)}</td></tr>`).join("") +
+      `<tr><td>绝对星等 H</td><td class="num">${fmt(main.H, 1)}</td><td class="num">${fmt(main.H_sd, 1)}</td></tr>` +
+      `<tr><td>估计直径</td><td class="num" colspan="2">${fmt(Dkm(0.25), 1)}–${fmt(Dkm(0.06), 1)} km</td></tr>`;
+    $("#orb-n").textContent = main.n_obs; $("#orb-nights").textContent = main.n_nights; $("#orb-arc").textContent = fmt(main.arc, 1); $("#orb-rms").textContent = fmt(main.res_arcsec_rms, 2);
+  })();
+
+  // reveal
+  (() => {
+    if (!ident) { $("#reveal").innerHTML = "<p>（证认结果尚未生成）</p>"; return; }
+    const disc = ident.disc_date ? `${ident.disc_date}，${ident.disc_site || ""}${ident.disc_by ? "，发现者 " + ident.disc_by : ""}` : "—";
+    $("#reveal").innerHTML = `<div class="note">SkyBoT 返回：与 1 号目标的位置相距 ${fmt(ident.sep, 1)}″</div>
+      <div class="big">${ident.fullname}</div>
+      <dl class="kv" style="margin-top:10px">
+        <dt>轨道类别</dt><dd>${ident.orbit_class || "—"}</dd>
+        <dt>原始发现</dt><dd>${disc}</dd>
+        ${ident.disc_cit ? `<dt>命名缘由</dt><dd style="font-size:13.5px;color:var(--muted)">${ident.disc_cit}</dd>` : ""}
+        ${ident.diameter ? `<dt>直径（JPL）</dt><dd>${fmt(+ident.diameter, 1)} km${ident.albedo ? `，反照率 ${fmt(+ident.albedo, 3)}` : ""}</dd>` : ""}
+        <dt>H（JPL）</dt><dd>${ident.H ?? "—"}（本次测得 ${fmt(main.H, 1)}）</dd>
+        <dt>我们的天体测量</dt><dd>相对 JPL 星历的系统偏差 (${fmt(ident.oc_mean[0], 3)}″, ${fmt(ident.oc_mean[1], 3)}″)，散布 ${fmt(ident.oc_rms[0], 3)}″ / ${fmt(ident.oc_rms[1], 3)}″（赤经/赤纬）</dd>
+      </dl>`;
+    const j = ident.jpl, e = main.el, s = main.sig;
+    const rows = [["a（AU）", "a", 4], ["e", "e", 4], ["i（°）", "i", 3], ["Ω（°）", "Omega", 2], ["ω（°）", "omega", 2], ["M（°）", "M", 2]];
+    $("#cmp").innerHTML = `<tr><th>根数</th><th class="num">本次</th><th class="num">JPL</th><th class="num">Δ/σ</th></tr>` +
+      rows.map(([n, k, d]) => { let dv = e[k] - j[k]; if (k !== "a" && k !== "e") dv = ((dv + 540) % 360) - 180; return `<tr><td>${n}</td><td class="num">${fmt(e[k], d)}</td><td class="num">${fmt(j[k], d)}</td><td class="num">${fmt(dv / s[k], 1)}</td></tr>`; }).join("");
+    // O-C scatter
+    const svg = $("#oc"), W = 400, H = 330, L = 0.5;
+    const f = frame(svg, { x0: L, x1: -L, y0: -L, y1: L, W, H, m: { l: 50, r: 14, t: 12, b: 40 }, xt: [0.4, 0.2, 0, -0.2, -0.4], yt: [-0.4, -0.2, 0, 0.2, 0.4], xlabel: "Δα cosδ（角秒，东为正）", ylabel: "Δδ（角秒）" });
+    el("line", { x1: f.sx(0), x2: f.sx(0), y1: f.sy(-L), y2: f.sy(L), stroke: C.axis }, svg);
+    el("circle", { cx: f.sx(0), cy: f.sy(0), r: Math.abs(f.sx(0.1) - f.sx(0)), fill: "none", stroke: C.muted, "stroke-dasharray": "3 3", opacity: .6 }, svg);
+    (main.oc || []).forEach((p, k) => {
+      const o = D.main.obs[k], g = el("g", {}, svg), c = o.stage === "discovery" ? C.s1 : C.s3;
+      el("circle", { cx: f.sx(Math.max(-L, Math.min(L, p[0]))), cy: f.sy(Math.max(-L, Math.min(L, p[1]))), r: 4.5, fill: c, stroke: C.card, "stroke-width": 2 }, g);
+      el("circle", { cx: f.sx(Math.max(-L, Math.min(L, p[0]))), cy: f.sy(Math.max(-L, Math.min(L, p[1]))), r: 10, fill: "transparent" }, g);
+      hover(g, `${o.t.replace("T", " ")} UTC · ${o.filt} · 信噪比 ${fmt(o.snr)}<br>O−C = (${fmt(p[0], 3)}″, ${fmt(p[1], 3)}″)`);
+    });
+    const t = el("text", { x: f.sx(-0.1) + 4, y: f.sy(0.1) - 2 }, svg); t.textContent = "0.1″";
+  })();
+
+  // all objects table
+  (() => {
+    const rows = D.objects.map(o => {
+      const id = o.ident;
+      return `<tr><td>${o.id + 1}</td><td class="num">${fmt(o.mag, 1)}</td><td>${o.disc_nights.map(d => d.slice(5).replace("-", "/")).join("、")}</td><td class="num">${o.n_obs ?? "—"}</td><td class="num">${fmt(o.arc, 1)}</td><td class="num">${o.el ? fmt(o.el.a, 4) + (o.sig ? " ± " + sig2(o.sig.a) : "") : "—"}</td><td class="num">${o.el ? fmt(o.el.e, 3) : "—"}</td><td class="num">${o.el ? fmt(o.el.i, 2) : "—"}</td><td>${id ? id.fullname : "未证认"}</td><td class="num">${id && id.jpl ? fmt(id.jpl.a, 3) : "—"}</td><td class="num">${id && id.oc_rms ? fmt(Math.hypot(...id.oc_rms) / Math.SQRT2, 2) + "″" : "—"}</td></tr>`;
+    });
+    $("#all").innerHTML = `<tr><th>目标</th><th class="num">星等</th><th>发现夜</th><th class="num">观测数</th><th class="num">弧长（天）</th><th class="num">a（AU）</th><th class="num">e</th><th class="num">i（°）</th><th>证认</th><th class="num">JPL a</th><th class="num">O−C 散布</th></tr>` + rows.join("");
+  })();
+
+  // unlinked tracklets
+  (() => {
+    const U = D.unlinked || [];
+    if (!U.length) return;
+    const known = U.filter(u => u.name && u.sep < 10);
+    const fast = U.find(u => u.rate > 0.8);
+    const rows = U.map(u => `<tr><td>${u.night.slice(5).replace("-", "/")}</td><td class="num">${fmt(u.rate, 3)}</td><td class="num">${fmt(u.mag, 1)}</td><td>${u.name && u.sep < 10 ? u.name : "无匹配"}</td><td>${u.cls || "—"}</td><td class="num">${u.sep != null && u.sep < 10 ? fmt(u.sep, 1) + "″" : "—"}</td></tr>`).join("");
+    $("#others-note").innerHTML = `<h3>没能跨夜关联的 ${U.length} 条 tracklet</h3><p>它们只在一晚出现（另一晚多半已经移出或尚未移入这块读出区）。SkyBoT 为其中 ${known.length} 条找到了已知天体${fast ? `；那个每天 1.3° 的快速目标是 <b>${fast.name && fast.sep < 10 ? fast.name : "（无匹配）"}</b>${fast.cls ? `（${fast.cls}）` : ""}` : ""}。</p>
+      <div class="panel scroll"><table><tr><th>夜晚</th><th class="num">速度（°/天）</th><th class="num">星等</th><th>SkyBoT</th><th>类别</th><th class="num">距离</th></tr>${rows}</table></div>`;
+  })();
+
+  // ADES sample
+  (() => {
+    const ob = D.main.obs.filter(o => o.stage === "discovery");
+    const pad = (s, n) => String(s).padEnd(n);
+    const lines = ["# version=2017", "# observatory", "! mpcCode I41", "# submitter", "! name 演示（未提交）", "# telescope", "! design Schmidt", "! aperture 1.2", "! detector CCD",
+      pad("trkSub", 8) + "|mode|stn |obsTime                 |ra          |dec         |rmsRA|rmsDec|astCat|mag  |rmsMag|band|photCat|disc"];
+    ob.forEach(o => {
+      lines.push(`${pad("ZTFd001", 8)}|CCD |I41 |${o.tms}Z|${pad(o.ra.toFixed(6), 12)}|${pad((o.dec >= 0 ? "+" : "") + o.dec.toFixed(6), 12)}|${pad(o.sig.toFixed(3), 5)}|${pad(o.sig.toFixed(3), 6)}|Gaia3 |${pad(o.mag.toFixed(2), 5)}|${pad((1.0857 / o.snr).toFixed(2), 6)}|G   |Gaia3  |*`);
+    });
+    $("#ades").textContent = lines.join("\n");
+  })();
+}).catch(err => { document.querySelector("main").insertAdjacentHTML("beforeend", `<p class="note">数据载入失败：${err}</p>`); console.error(err); });
+</script>
+</body>
+</html>

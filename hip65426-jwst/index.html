@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>复现 JWST 的第一张系外行星照片</title>
+<meta name="description" content="从 JWST 公开的探测器原始读出出发，用官方管线与自写的图像处理代码，一步步重建 HIP 65426 b 的日冕仪图像，并与 Carter 等（2023）的测量对照。">
+<style>
+:root{
+  --bg:#070b14;--card:#0e1420;--card2:#121a28;--ink:#e8ecf2;--muted:#9aa5b5;--faint:#5d6879;--line:#1f2938;--grid:#1a2331;--axis:#3a4657;
+  --accent:#f2c46d;
+  --s1:#338ced;--s2:#e76624;--s3:#00a888;--gray:#6b7686;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.8 "PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Microsoft YaHei",system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:40px 18px 90px}
+a{color:var(--s1)}
+.back{font-size:14px;color:var(--muted);text-decoration:none}
+.back:hover{color:var(--accent)}
+h1{font-family:"Songti SC","STSong","Noto Serif CJK SC","Noto Serif SC",serif;font-size:clamp(28px,5.4vw,44px);margin:18px 0 2px;letter-spacing:.04em;line-height:1.3}
+.en{color:var(--muted);font-style:italic;margin:0}
+.lead{margin:18px 0 8px}
+.note{color:var(--muted);font-size:14px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:10px;margin:22px 0 10px}
+.fact{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--card)}
+.fact b{display:block;font-size:22px;color:var(--accent);line-height:1.3;font-variant-numeric:tabular-nums}
+.fact span{font-size:13px;color:var(--muted)}
+nav.toc{margin:26px 0 8px;display:flex;flex-wrap:wrap;gap:6px}
+nav.toc a{font-size:13px;color:var(--muted);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:2px 11px}
+nav.toc a:hover{color:var(--accent);border-color:var(--accent)}
+section{margin-top:58px}
+h2{font-size:24px;margin:0 0 6px;display:flex;gap:12px;align-items:baseline}
+h2 .no{font-family:"Songti SC","STSong","Noto Serif CJK SC",serif;color:var(--accent);font-size:30px;line-height:1}
+h3{font-size:17px;margin:26px 0 6px}
+p{margin:10px 0}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:16px 0}
+.cap{font-size:13.5px;color:var(--muted);margin:8px 2px 0}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.four{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media (max-width:760px){.two,.three{grid-template-columns:1fr}.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+th{color:var(--muted);font-weight:normal}
+td:first-child,th:first-child{text-align:left}
+td.ok{color:var(--s3)}
+.scroll{overflow-x:auto}
+code,pre{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:.92em}
+pre{background:#05080f;border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:12px;line-height:1.55;overflow-x:auto;color:#c9d3e0}
+details{margin:10px 0}
+details summary{cursor:pointer;color:var(--muted);font-size:14px}
+details summary:hover{color:var(--accent)}
+.btn{background:var(--card2);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:3px 11px;font:inherit;font-size:13.5px;cursor:pointer}
+.btn:hover{border-color:var(--accent)}
+.btn[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.row label{font-size:13.5px;color:var(--muted)}
+.seg{display:inline-flex;gap:0}
+.seg .btn{border-radius:0;margin-left:-1px}
+.seg .btn:first-child{border-radius:8px 0 0 8px;margin-left:0}
+.seg .btn:last-child{border-radius:0 8px 8px 0}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--muted);margin:6px 2px}
+.legend i{display:inline-block;width:14px;height:2px;margin-right:6px;vertical-align:4px}
+.legend i.dot{width:9px;height:9px;border-radius:50%;vertical-align:0}
+svg text{fill:var(--muted);font-size:11.5px}
+svg .tick{font-variant-numeric:tabular-nums}
+.tip{position:fixed;pointer-events:none;background:#0b111c;border:1px solid var(--axis);border-radius:8px;padding:7px 10px;font-size:12.5px;line-height:1.55;color:var(--ink);z-index:9;max-width:300px;opacity:0;transition:opacity .1s}
+.tip b{font-variant-numeric:tabular-nums}
+/* image figures */
+.fig{position:relative;background:#000;border-radius:8px;overflow:hidden;line-height:0}
+.fig canvas{width:100%;height:auto;image-rendering:pixelated;display:block}
+.fig svg.ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.fig .lab{position:absolute;left:6px;top:5px;background:rgba(5,8,15,.62);padding:0 5px;border-radius:4px;font:12px/1.4 system-ui,sans-serif;color:#dfe6ef;text-shadow:0 0 3px #000,0 0 3px #000;pointer-events:none}
+.fig .lab2:empty{display:none}
+.fig .lab2{position:absolute;right:6px;bottom:5px;background:rgba(5,8,15,.62);padding:0 5px;border-radius:4px;font:11.5px/1.4 system-ui,sans-serif;color:#c4ccd7;text-shadow:0 0 3px #000,0 0 3px #000;pointer-events:none}
+.figcap{font-size:13px;color:var(--muted);margin:6px 2px 0;line-height:1.55}
+.figcap b{color:var(--ink);font-weight:600}
+.compare{position:relative;line-height:0;border-radius:8px;overflow:hidden;background:#000;touch-action:pan-y}
+.compare canvas{width:100%;image-rendering:pixelated;display:block}
+.compare .top{position:absolute;inset:0;clip-path:inset(0 50% 0 0)}
+.compare .bar{position:absolute;top:0;bottom:0;width:2px;background:var(--accent);left:50%;cursor:ew-resize}
+.compare .bar::after{content:"⇆";position:absolute;top:50%;left:-13px;width:28px;height:28px;margin-top:-14px;border-radius:50%;background:var(--accent);color:#111;font:16px/28px sans-serif;text-align:center}
+.steps{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 12px}
+.stepbody{min-height:40px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;font-size:14px}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0;font-variant-numeric:tabular-nums}
+.big{font-family:"Songti SC","STSong","Noto Serif CJK SC",serif;font-size:clamp(24px,4.2vw,34px);color:var(--accent);line-height:1.3}
+.readout{font-size:13.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.readout b{color:var(--ink)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.callout{border-left:3px solid var(--accent);padding:6px 12px;background:var(--card2);border-radius:0 8px 8px 0;font-size:14.5px}
+.loading{color:var(--muted);font-size:14px}
+footer{margin-top:60px;font-size:12px;color:var(--faint);line-height:1.7}
+</style>
+</head>
+<body>
+<main>
+<a class="back" href="../">← My Pages</a>
+<h1>复现 JWST 的第一张系外行星照片</h1>
+<p class="en">Re-doing the first JWST image of an exoplanet, HIP 65426 b — from raw detector reads to a calibrated planet</p>
+<p class="lead">2022 年 9 月，韦布空间望远镜（JWST）公布了它拍到的第一颗系外行星：<b>HIP 65426 b</b>，一颗约 7 倍木星质量、只有 1400 万岁的年轻气态巨行星，绕着距离我们 350 光年的一颗 A 型星运行。它在天上离母星只有 0.8 角秒，在 4.4 微米波段却暗了约 3000 倍；到 2.5 微米更是暗了 1 万倍。</p>
+<p>这一页把那次观测<b>从探测器的原始读数开始重新处理一遍</b>：每张图都是真实数据在每一步处理之后的样子，每个数字都是这里重新算出来、再和原论文（Carter et al. 2023, <i>ApJL</i> 951, L20）对照的。</p>
+<p class="note">数据：JWST 早期发布科学项目 ERS-1386 的公开档案（MAST）。第 0–2 级处理用 STScI 官方 <code>jwst</code> 管线（3.0.0 版，CRDS 参考文件 jwst_1584）；星点定位、PSF 减除、行星拟合与灵敏度曲线是自写的 Python 代码，放在仓库的 <a href="https://github.com/atlantis138/my-pages/tree/main/hip65426-jwst/pipeline">hip65426-jwst/pipeline</a> 目录。页面里的 KLIP 是另写的一份 JavaScript，在你的浏览器里实时运行。</p>
+
+<div class="facts" id="facts"><div class="loading">正在载入数据（约 6 MB）…</div></div>
+
+<nav class="toc">
+  <a href="#s1">① 目标</a><a href="#s2">② 原始读数</a><a href="#s3">③ 探测器校正</a><a href="#s4">④ 定标与坏像素</a><a href="#s5">⑤ 找到被挡住的星</a><a href="#s6">⑥ 减去星光</a><a href="#s7">⑦ 在线 KLIP</a><a href="#s8">⑧ 测量</a><a href="#s9">⑨ 七个波段</a><a href="#s10">⑩ 差异与局限</a>
+</nav>
+
+<section id="s1">
+<h2><span class="no">①</span>目标：亮度差一万倍、相距不到一角秒</h2>
+<p>直接给行星拍照难在两件事：<b>对比度</b>和<b>角距离</b>。HIP 65426 在近红外有 6.8 等，行星只有 15.5–17 等；而 0.82″ 只相当于 JWST 在 4.4 μm 衍射极限的约 6 倍。恒星的光经过望远镜后不是一个点，而是一大片衍射环和“散斑”（speckle），行星恰好埋在里面。</p>
+<p>JWST 用了三层手段：</p>
+<p><b>日冕仪</b>：NIRCam 的 MASK335R 是一块圆形的“挡光片”，放在焦面上正好遮住恒星，后面的 Lyot 光阑再挡掉被衍射到瞳孔边缘的光。它能把星光压低几百倍，但挡不干净。</p>
+<p><b>两个滚转角</b>：同一颗星拍两次，第二次让望远镜绕视线转 10°。恒星残余的散斑跟着望远镜走（在探测器上不动），行星跟着天空走（在探测器上转了 10°）。这叫角差分成像（ADI）。</p>
+<p><b>参考星</b>：紧接着拍一颗附近、同为热星、没有伴星的亮星 HIP 68245，只用来记录“没有行星时星光长什么样”，还在 9 个微小偏移位置各拍一次（每次挪约 20 毫角秒），覆盖对准误差。这叫参考星差分成像（RDI）。</p>
+<div class="panel">
+  <svg id="timeline" viewBox="0 0 900 170" role="img" aria-label="NIRCam 观测时间线"></svg>
+  <p class="cap">NIRCam 的观测序列（2022 年 7 月 29 日 23:00 至 30 日 05:16 UTC）。每一小格是一次曝光，横轴是时间；颜色区分参考星和两个滚转角，格内文字是滤光片。悬停可看曝光参数。MIRI 的中红外日冕仪观测在两周前（7 月 17–18 日）另做，序列类似，另外拍了空天区背景。</p>
+</div>
+<details><summary>展开：本页用到的全部曝光（<span id="nobs"></span>）</summary>
+<div class="panel scroll"><table id="obstable"></table></div>
+</details>
+</section>
+
+<section id="s2">
+<h2><span class="no">②</span>原始读数：探测器不“拍照”，它在数电子</h2>
+<p>JWST 的红外探测器不像相机那样曝光一次读一次。它在一次积分里<b>不清零地连续读出</b>：每隔 21.4 秒读一遍整个阵列（一个 group，这里每个 group 是 8 帧的平均），电荷一路累积，读数一路上升，叫“上坡读出”（up-the-ramp）。F444W 的科学曝光每次积分读 15 个 group，共 300 秒；每个滚转角 2 次积分。</p>
+<p>下面是第一个滚转角、第一次积分的真实读数（<code>*_uncal.fits</code>，单位是模数转换器的原始计数 DN）。左图是第 1 个 group：看到的几乎全是读出电路的偏置结构（竖条纹）。右图是最后一个减第一个：才能看出恒星被挡住后漏出来的光，和满屏的宇宙线击中。</p>
+<div class="two">
+  <div><div class="fig" id="f-raw0"></div><p class="figcap">第 1 个 group 的原始读数。约 1 万 DN 的偏置电平，各列不同。</p></div>
+  <div><div class="fig" id="f-rawlast"></div><p class="figcap">第 15 个减第 1 个 group：299 秒里积累的信号。中央是被 MASK335R 挡住的恒星，白点是宇宙线。</p></div>
+</div>
+<h3>逐像素看“斜坡”</h3>
+<p>在下面恒星附近 64×64 像素的小图上点任意一点，右边会画出这个像素在 15 次读出中的读数。灰色是原始读数，蓝色是经过下一节所有校正后的读数，直线是管线最后拟合出的斜率（电子累积速率）。被标记为宇宙线跳变的读数会用橙色圈出：管线会在跳变处把斜坡切开，只拟合两侧干净的部分。</p>
+<div class="panel">
+  <div class="two">
+    <div><div class="fig" id="f-ramppick" style="cursor:crosshair"></div><p class="figcap">点击选择像素（底图是最终的计数率）。默认选中的是一个被宇宙线击中的像素。</p></div>
+    <div><svg id="rampplot" viewBox="0 0 440 330" role="img" aria-label="单像素上坡读数"></svg><div class="readout" id="rampread"></div></div>
+  </div>
+</div>
+</section>
+
+<section id="s3">
+<h2><span class="no">③</span>探测器校正：从读数到“每秒多少电子”</h2>
+<p>这一级（Stage 1）把每个像素的上坡读数变成一个计数率。官方管线逐步执行，下面每一步都展示同一次积分在那一步之后的样子。按 Carter 等的做法，跳过了暗电流扣除（当时的暗场参考文件噪声太大），宇宙线判据取 5σ。</p>
+<div class="steps" id="s1steps"></div>
+<div class="stepbody" id="s1body"></div>
+</section>
+
+<section id="s4">
+<h2><span class="no">④</span>定标与坏像素：从计数率到物理亮度</h2>
+<p>Stage 2 用官方管线的平场（flat field）消除像素间响应差异，再用光度定标把 DN/s 换算成面亮度 MJy/sr。这里有两个细节。第一，日冕仪模式的定标系数比普通成像大 6.4 倍（F444W：2.486 对 0.391），因为 Lyot 光阑挡掉了约 84% 的光，定标系数已经把它补了回来；所以后面给行星建模时，模型要归一化成“不被挡时的总流量”。第二，这些系数是在轨用标准星实测的，并且一直在更新：论文 2022 年底用的参考文件（CRDS jwst_1041）和本页用的（jwst_1584）相比，NIRCam 各滤光片相差 −4% 到 +21%，MIRI 相差 +59% 到 +61%。同一份数据，换一套系数，行星的亮度就跟着变。</p>
+<p>然后清理坏像素，三种来源：管线数据质量标记（热像元、死像元、不可靠斜率等），积分之间的时间异常（宇宙线残迹），以及管线没有标记的“静态热像元”。最后一种用了一个小技巧：<b>热像元在 5 个滤光片里都固定在同一个探测器像素上，而星光的衍射结构会随波长放大缩小</b>，所以只有在 5 个滤光片里都同号离群的像素才算热像元——一共找到 <b id="nhot"></b> 个（论文说约 25 个）。</p>
+<div class="panel">
+  <div class="row" style="margin-bottom:8px"><label>标记</label><span class="seg" id="cmp-marks"></span></div>
+  <div class="compare" id="cmp-clean" style="max-width:600px;margin:0 auto"></div>
+  <div class="legend" id="mask-legend"></div>
+  <p class="cap">拖动中间的竖线：左边是定标后（MJy/sr）、清理前；右边是清理后。彩色小框标出了被替换的像素，按颜色区分来源。坏像素用周围 8 个好像素的中值替换。</p>
+</div>
+</section>
+
+<section id="s5">
+<h2><span class="no">⑤</span>找到被挡住的星</h2>
+<p>后面的每一步都要求知道恒星在哪个像素上，精确到零点几个像素，可恒星恰恰被挡住了。办法是用 <code>stpsf</code>（JWST 官方光学模型）按观测前一天波前传感测得的望远镜镜面误差，模拟“恒星正好在挡光片中心”时探测器上应该看到的漏光图案，再把它整体做亚像素平移、缩放，去拟合真实图像。</p>
+<div class="panel">
+  <div class="three">
+    <div><div class="fig" id="f-al-data"></div><p class="figcap">真实图像（F444W，第一次积分，65×65 像素）</p></div>
+    <div><div class="fig" id="f-al-model"></div><p class="figcap">stpsf 模型（2022-07-29 实测波前）</p></div>
+    <div><div class="fig" id="f-al-resid"></div><p class="figcap">真实 − 最佳拟合模型</p></div>
+  </div>
+  <p class="cap" id="align-cap"></p>
+</div>
+<p>其余每一次积分（两个滚转角、参考星的 9 个偏移位置）再拿去和第一张做同样的亚像素拟合，得到相对偏移。参考星的 9 个点应当排成一个小圆（设计是圆心加半径 20 毫角秒的 8 个点）：</p>
+<div class="panel">
+  <div class="two">
+    <div><div class="row" style="margin-bottom:4px"><label>滤光片</label><span class="seg" id="dither-filter"></span></div><svg id="dither" viewBox="0 0 400 360" role="img" aria-label="各次曝光的星点偏移"></svg></div>
+    <div>
+      <p style="margin-top:0">测出来的偏移（每个点是一次积分），说明配准精度远好于 0.1 像素（6 毫角秒）。第二个滚转角相对第一个也有约 0.15 像素的整体偏移，这是重新对准目标时的误差。</p>
+      <p>知道偏移之后，所有图像用三次样条插值平移到“恒星正在中心”的 161×161 小图里。一开始我用了傅里叶平移（对带限信号是精确的），结果在过恒星的行列上出现了一串明暗相间的振铃：挡光片中心漏出的星光峰非常尖，在像素采样下并不带限。换成三次样条后振铃消失。</p>
+      <div class="legend" id="dither-legend"></div>
+    </div>
+  </div>
+</div>
+</section>
+
+<section id="s6">
+<h2><span class="no">⑥</span>减去星光</h2>
+<p>现在把所有图像都旋转到“北上东左”的天空方向（用管线 WCS 给出的每张图的朝向和略带畸变的像素尺度：x 方向 62.0、y 方向 62.8 毫角秒），从左到右看看不同的减法各能做到什么程度。所有图都是 F444W，5″×5″，恒星在中心（十字），灰色小圈是最终测得的行星位置。</p>
+<div class="row" style="margin:6px 0 4px"><label>拉伸</label><span class="seg" id="g-stretch"></span><label style="margin-left:10px">范围</label><span class="seg" id="g-range"></span></div>
+<div class="four" id="gallery"></div>
+<p class="cap">每张图都按自己的残差水平单独缩放。<b>只叠加</b>：两个滚转角的图转正后直接平均，恒星漏光比行星亮几百倍。<b>经典 ADI</b>：滚转 1 减滚转 2（再各自转正后平均），行星留下一正一负一对影子。<b>经典 RDI</b>：减去缩放后的参考星平均图。后面三张是 KLIP 的结果，原理见下一节。</p>
+</section>
+
+<section id="s7">
+<h2><span class="no">⑦</span>在线 KLIP：在你的浏览器里把行星“算”出来</h2>
+<p>KLIP（Karhunen–Loève Image Processing，Soummer 等 2012）是把主成分分析（PCA）用在星光上：把一组“只有星光”的参考图像看成高维向量，求出它们的主成分（KL 模式）；对每一张科学图像，把它在前 K 个模式上的投影当作星光模型减掉。K 越大，星光模型越灵活，减得越干净，但也越容易把行星自己的一部分光一起减掉。</p>
+<p>下面这个模块直接用真实的已配准数据（F444W，<span id="klip-nfr"></span>）在浏览器里重做整个计算：建协方差矩阵、Jacobi 法求特征向量、投影、相减，再把每张残差旋转到北上并平均。改动任何设置都会重新计算。</p>
+<div class="panel">
+  <div class="row" style="margin-bottom:6px"><label>参考库</label><span class="seg" id="k-method"></span></div>
+  <div class="row"><label style="min-width:9em">KL 模式数 K = <b id="k-val"></b></label><input type="range" id="k-slider" min="1" max="20" value="6" style="flex:1"></div>
+  <div class="row" style="margin-top:4px"><label style="min-width:9em">内半径 = <b id="rin-val"></b> 像素</label><input type="range" id="rin-slider" min="3" max="12" value="7" style="flex:1"></div>
+  <div class="two" style="margin-top:10px">
+    <div><div class="fig" id="f-klip"></div></div>
+    <div>
+      <div class="readout" id="klip-read"></div>
+      <svg id="snrk" viewBox="0 0 420 250" role="img" aria-label="信噪比随 KL 模式数的变化" style="margin-top:8px"></svg>
+      <div class="legend" id="snrk-legend"></div>
+    </div>
+  </div>
+  <h3>前 6 个 KL 模式（RDI 参考库）</h3>
+  <div class="row" id="modes" style="gap:6px"></div>
+  <p class="cap">这些是参考星 18 张图像的主成分，按解释的方差排序（括号内）。第 1 个几乎就是平均星光；后面的模式描述恒星相对挡光片的微小偏移、望远镜波前的漂移等带来的变化，所以它们大多呈现“一侧亮一侧暗”的结构，这正是 9 点小偏移设计想要捕捉的。</p>
+</div>
+<p class="note">浏览器里的实现与 Python 版的区别：为了速度只用中心 81×81 像素（半径 2.5″）参与计算，旋转用双线性插值；因此结果和下面“测量”一节的数值相近但不完全一样。</p>
+</section>
+
+<section id="s8">
+<h2><span class="no">⑧</span>测量：行星在哪、有多亮</h2>
+<p>看到行星只是第一步。KLIP 会吃掉一部分行星的光，还会把它的形状扭曲，所以不能直接在图上量。这里用“负行星”方法：用 stpsf 算出这颗行星在挡光片旁边该有的样子（包含挡光片在 0.82″ 处约 <span id="tm082"></span> 的透过率和 Lyot 光阑），以某个试探的位置和亮度从<b>每一张原始积分</b>里减掉，再把整个 ADI+RDI KLIP（K=6，与论文相同）重跑一遍，调整位置和亮度直到行星处的残差最小。这样 KLIP 对行星的影响自然被算了进去。</p>
+<p>误差用注入—恢复估计：把拟合好的行星从数据里减掉，再在同一半径、另外 12 个方位角注入同样的假行星，各自重新拟合，看拟合结果的离散；再加上恒星定位的系统误差 0.1 像素（与论文相同的假设）。</p>
+<div class="panel">
+  <div class="three">
+    <div><div class="fig" id="f-fit-data"></div><p class="figcap">ADI+RDI KLIP，K=6</p></div>
+    <div><div class="fig" id="f-fit-model"></div><p class="figcap">减去拟合行星之后（同一色标）</p></div>
+    <div><div class="fig" id="f-fit-snr"></div><p class="figcap">信噪比图（同半径圆环的稳健标准差）</p></div>
+  </div>
+</div>
+<div class="panel scroll"><table id="restable"></table>
+<p class="cap">ρ：行星与恒星的角距离；θ：位置角，从北向东量；Δ：行星与恒星的星等差（恒星在各波段的星等 m★ 采用论文的恒星模型值，这里无法独立测量被挡住的恒星）。星等用这里由 CALSPEC 织女星光谱与滤光片曲线算出的零点。“当前定标”是本页的结果；“按 2022 定标”是把同一结果乘以新旧定标系数之比，换算到论文当时用的参考文件，再在流量密度 F<sub>λ</sub> 上和论文比较（这样织女星零点的不同约定也被消掉），这一列才能和论文直接比。绿色数字表示与论文的差别在 1σ（双方误差合成）以内。</p></div>
+<h3>能看到多暗的东西：对比度曲线</h3>
+<p>把行星减掉以后的图，在每个半径上量一圈孔径的噪声，按“误报概率 2.9×10⁻⁷”（相当于高斯 5σ，含小样本修正）给出该处能探测到的最暗点源，再除以注入假行星测得的 KLIP + 挡光片总通过率，最后除以恒星流量，就是 5σ 对比度极限。</p>
+<div class="panel">
+  <div class="row" style="margin-bottom:4px"><label>滤光片</label><span class="seg" id="cc-filter"></span></div>
+  <svg id="contrast" viewBox="0 0 720 360" role="img" aria-label="5σ 对比度曲线"></svg>
+  <div class="legend" id="cc-legend"></div>
+  <p class="cap">纵轴为对数。灰色竖虚线是挡光片 50% 透过半径（0.63″）。论文给出的 F444W 参考值：0.63″ 处约 4×10⁻⁵，1″ 处约 1×10⁻⁵，3″ 以外约 2×10⁻⁶。</p>
+</div>
+</section>
+
+<section id="s9">
+<h2><span class="no">⑨</span>七个波段</h2>
+<p>同样的流程对 NIRCam 的 5 个滤光片（2.5–4.4 μm）各跑一遍；MIRI 的两个中红外日冕仪波段（11.4、15.5 μm）用的是四象限相位掩模，处理上有三处不同：一是要先减去一条比星光还亮的杂散光“荧光棒”（glow stick，用专门拍的空天区背景减掉）；二是每次曝光的第一次积分有探测器复位异常，丢掉不用；三是像素大了将近一倍（0.11″），行星离星只有 7.5 个像素。</p>
+<div id="miri-glow"></div>
+<div class="row" style="margin:12px 0 4px"><label>方法</label><span class="seg" id="w-method"></span></div>
+<div class="four" id="waves"></div>
+<p class="cap">全部为北上东左，每张 5″×5″（MIRI 为 4.4″×4.4″，像素更粗），中心十字为恒星。行星在所有波段都在东南方（左下），位置角约 150°。</p>
+<h3>行星的光谱能量分布</h3>
+<div class="panel">
+  <svg id="sed" viewBox="0 0 720 340" role="img" aria-label="行星光谱能量分布"></svg>
+  <div class="legend" id="sed-legend"></div>
+  <p class="cap">横轴为波长（对数），纵轴为流量密度 F<sub>λ</sub>（W m⁻² μm⁻¹，对数）。误差棒为 1σ，含绝对定标误差（NIRCam 5%，MIRI 15%）。论文用这些点加上地面 SPHERE 的近红外光谱算出行星的热光度，再结合演化模型得到质量 7.1±1.2 倍木星。</p>
+</div>
+<h3>假彩色合成</h3>
+<div class="panel">
+  <div class="two">
+    <div><div class="fig" id="f-rgb"></div></div>
+    <div><p style="margin-top:0">把三个 NIRCam 波段放进红绿蓝三个通道：红 = F444W，绿 = F356W，蓝 = F300M，三者用同一个物理单位（MJy/sr）、同一套拉伸，所以颜色反映的是真实的相对亮度。行星在长波更亮，所以偏红；它的核心是 NIRCam 圆形 Lyot 光阑特有的“汉堡包”形状加六个瓣，不是多个天体。</p>
+    <p class="note">这张图里的颜色不是人眼会看到的颜色：三个波段都在 2.5 μm 以外，人眼完全看不见。</p></div>
+  </div>
+</div>
+</section>
+
+<section id="s10">
+<h2><span class="no">⑩</span>差异与局限</h2>
+<div id="diffs"></div>
+</section>
+
+<footer>
+数据：NASA/ESA/CSA 詹姆斯·韦布空间望远镜，项目 ERS-1386（PI: S. Hinkley），经 STScI 的 Mikulski 空间望远镜档案馆（MAST）获取；参考文件来自 JWST CRDS；光学模型为 STScI 的 stpsf 与 2022 年 7 月实测波前图；织女星光谱为 CALSPEC alpha_lyr_stis_011。<br>
+对照文献：A. L. Carter et al. 2023, “The JWST Early Release Science Program for Direct Observations of Exoplanetary Systems I: High-contrast Imaging of the Exoplanet HIP 65426 b from 2 to 16 μm”, <i>ApJL</i> 951, L20；KLIP：R. Soummer, L. Pueyo & J. Larkin 2012, <i>ApJL</i> 755, L28；小样本统计：D. Mawet et al. 2014, <i>ApJ</i> 792, 97。<br>
+制作：2026 年 12 月。
+</footer>
+</main>
+<div class="tip" id="tip"></div>
+<script src="app.js"></script>
+</body>
+</html>
